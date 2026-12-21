@@ -1,0 +1,12 @@
+{
+  "name": "ants",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "En myrkoloni i 3D där alla myror delar ett litet neuralt nätverk",
+  "scripts": {
+    "start": "node tools/serve.js",
+    "test": "node --test test/*.test.js",
+    "train": "node tools/train.js"
+  }
+}

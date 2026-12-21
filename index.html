@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Myrkolonin</title>
+<meta name="claude:search" content="3D-simulering av en myrkoloni på en skogsmark i kvällsljus. Alla myror delar ett litet neuralt nätverk vars vikter man kan slumpa, ändra eller klistra in. Myrorna hämtar mat, slåss mot spindlar och kommunicerar med doftspår som syns som lysande partiklar. Ant colony simulator, artificial life.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="3D-vy över myrkolonin. Dra för att vrida, rulla för att zooma."></canvas>
+
+<header>
+  <h1>Myrkolonin</h1>
+  <dl id="stats">
+    <div><dt>Myror</dt><dd id="s-ants">0</dd></div>
+    <div><dt>Matförråd</dt><dd id="s-store">0</dd></div>
+    <div><dt>Hämtat</dt><dd id="s-delivered">0</dd></div>
+    <div><dt>Fällda fiender</dt><dd id="s-kills">0</dd></div>
+    <div><dt>Döda myror</dt><dd id="s-dead">0</dd></div>
+    <div><dt>Tid</dt><dd id="s-time">0:00</dd></div>
+  </dl>
+</header>
+
+<nav id="tabs" aria-label="Paneler">
+  <button data-panel="world" aria-expanded="false">Världen</button>
+  <button data-panel="brain" aria-expanded="false">Hjärnan</button>
+</nav>
+
+<section id="world" class="panel" aria-label="Världen">
+  <h2>Dofter</h2>
+  <div id="scents"></div>
+  <label class="range">Doftens livslängd <output></output><input type="range" id="persistence" min="0.25" max="3" step="0.25" value="1"></label>
+  <h2>Miljö</h2>
+  <label class="range">Högst antal fiender <output></output><input type="range" id="maxEnemies" min="0" max="12" step="1" value="3"></label>
+  <label class="range">Mathögar <output></output><input type="range" id="piles" min="0" max="15" step="1" value="7"></label>
+  <label class="range">Högst antal myror <output></output><input type="range" id="maxAnts" min="20" max="400" step="20" value="160"></label>
+  <button id="restart">Starta om kolonin</button>
+</section>
+
+<section id="brain" class="panel" aria-label="Hjärnan">
+  <h2>Kolonins hjärna</h2>
+  <p id="brain-name"></p>
+  <div class="row">
+    <button id="randomize" class="primary">Slumpa hjärna</button>
+    <button id="mutate">Mutera</button>
+    <button id="undo" disabled>Ångra</button>
+  </div>
+  <div class="row two">
+    <label>Frö <input type="number" id="seed" min="0" max="999999" step="1" inputmode="numeric"></label>
+    <label class="range">Spridning <output></output><input type="range" id="spread" min="0.2" max="4" step="0.1" value="1.5"></label>
+  </div>
+  <button id="trained">Använd den tränade hjärnan</button>
+  <svg id="net" role="group" aria-label="Nätverket. Välj en nod för att ändra dess vikter."></svg>
+  <p id="net-key"><i class="pos"></i>positiv vikt <i class="neg"></i>negativ vikt. Noderna lyser efter den valda myrans signaler.</p>
+  <h3 id="node-title"></h3>
+  <div id="weights"></div>
+  <details>
+    <summary>Alla vikter som text</summary>
+    <label for="text" class="hint">Kopiera för att spara, eller klistra in en hjärna och använd den.</label>
+    <textarea id="text" rows="6" spellcheck="false"></textarea>
+    <div class="row"><button id="apply">Använd vikterna</button><button id="copy">Kopiera</button></div>
+    <p id="text-msg" role="status"></p>
+  </details>
+</section>
+
+<div id="extinct" role="alert" hidden>
+  <h2>Kolonin dog ut</h2>
+  <p></p>
+  <div class="row"><button class="primary" id="ex-random">Slumpa ny hjärna</button><button id="ex-restart">Försök igen med samma</button></div>
+</div>
+
+<footer>
+  <fieldset id="tools"><legend>Klick på marken</legend>
+    <label><input type="radio" name="tool" value="select" checked><span>Välj myra</span></label>
+    <label><input type="radio" name="tool" value="food"><span>Lägg mat</span></label>
+    <label><input type="radio" name="tool" value="enemy"><span>Släpp fiende</span></label>
+  </fieldset>
+  <label class="follow"><input type="checkbox" id="follow"><span>Följ myran</span></label>
+  <fieldset id="speeds"><legend>Hastighet</legend>
+    <label><input type="radio" name="speed" value="0"><span>Paus</span></label>
+    <label><input type="radio" name="speed" value="1" checked><span>1×</span></label>
+    <label><input type="radio" name="speed" value="3"><span>3×</span></label>
+    <label><input type="radio" name="speed" value="10"><span>10×</span></label>
+  </fieldset>
+</footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
