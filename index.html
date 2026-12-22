@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Karoliner</title>
+<meta name="claude:search" content="Karoliner är ett strategispel i 3D från det stora nordiska kriget i början av 1700-talet. Man slumpar fram ett stort slagfält, ställer upp infanteri, kavalleri och artilleri på en ritad karta, ger order och villkor, och ser sedan slaget utspela sig i 3D. Kan spelas mot datorn eller av två spelare vid samma skärm. Wargame, battle simulator, Great Northern War.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English:ital@0;1&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-phase="title">
+<canvas id="gl" aria-label="Slagfältet i 3D"></canvas>
+<canvas id="map" aria-label="Slagfältets karta"></canvas>
+
+<main id="title">
+  <h1>Karoliner</h1>
+  <p class="lead">Rita upp slaget på kartan. Ge dina order. Tryck kör och se om planen håller.</p>
+  <form id="setup">
+    <fieldset class="seg"><legend>Motståndare</legend>
+      <label><input type="radio" name="mode" value="ai" checked><span>Datorn</span></label>
+      <label><input type="radio" name="mode" value="two"><span>Två spelare, samma skärm</span></label></fieldset>
+    <fieldset class="seg"><legend>Fiende</legend>
+      <label><input type="radio" name="enemy" value="ryssland" checked><span>Ryssland</span></label>
+      <label><input type="radio" name="enemy" value="danmark"><span>Danmark</span></label>
+      <label><input type="radio" name="enemy" value="sachsen"><span>Sachsen</span></label></fieldset>
+    <fieldset class="seg"><legend>Karta</legend>
+      <label><input type="radio" name="size" value="4000"><span>4 × 4 km</span></label>
+      <label><input type="radio" name="size" value="6000" checked><span>6 × 6 km</span></label>
+      <label><input type="radio" name="size" value="8000"><span>8 × 8 km</span></label></fieldset>
+    <fieldset class="seg"><legend>Arméernas storlek</legend>
+      <label><input type="radio" name="budget" value="90"><span>Kår</span></label>
+      <label><input type="radio" name="budget" value="150" checked><span>Armé</span></label>
+      <label><input type="radio" name="budget" value="230"><span>Stor armé</span></label></fieldset>
+    <details><summary>Välj landskap och årstid</summary><div class="more">
+      <label for="theme">Landskap<select id="theme"><option value="">Slumpa</option><option value="slatt">Skånska slätten</option><option value="skog">Småländska skogar</option><option value="stapp">Ukrainska stäppen</option><option value="baltikum">Baltikum</option></select></label>
+      <label for="season">Årstid<select id="season"><option value="">Slumpa</option><option value="sommar">Sommar</option><option value="host">Höst</option><option value="vinter">Vinter</option></select></label>
+      <label for="seed">Kartnummer<input id="seed" inputmode="numeric" maxlength="6" placeholder="Slumpa"></label></div></details>
+    <button class="go" type="submit">Slumpa fram ett slagfält</button>
+  </form>
+</main>
+
+<aside id="panel">
+  <div id="ptop"><b id="ptitle"></b><button id="undo" data-a="undo">Ångra</button></div>
+  <div id="pbody"></div>
+  <button id="go" class="go" data-a="go">Kör!</button>
+</aside>
+<div id="mode" role="status" hidden></div>
+<div id="terrain"></div>
+<div id="toast" role="alert" hidden></div>
+
+<div id="hud">
+  <div id="labels"></div>
+  <div id="score"><div class="arm a"><b></b><i><s></s></i></div><time id="clock">0 min</time><div class="arm b"><b></b><i><s></s></i></div></div>
+  <ul id="log" aria-live="polite"></ul>
+  <canvas id="mini" aria-label="Översiktskarta, klicka för att flytta kameran"></canvas>
+  <div id="card" hidden></div>
+  <div id="ctl"><div class="speeds" role="group" aria-label="Hastighet"></div><button id="dir">Regi</button><button id="snd">Ljud</button><button id="skip">Till slutet</button></div>
+</div>
+<div id="dialog" hidden><div id="dbox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="load" hidden><p>Lantmätarna ritar kartan</p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

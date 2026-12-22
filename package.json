@@ -1,0 +1,11 @@
+{
+  "name": "karoliner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Planera ett fältslag på kartan, tryck kör och se det utspela sig i 3D.",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
