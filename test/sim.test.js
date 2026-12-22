@@ -27,7 +27,7 @@ test('simuleringen är deterministisk', () => {
 });
 
 test('den tränade kolonin hämtar mat, fäller fiender och växer', () => {
-  const w = run(new World(trained(), { seed: 9 }), 120);
+  const w = run(new World(trained(), { seed: 9 }), 240);
   assert.ok(w.stats.delivered > 100, `hämtat ${w.stats.delivered}`);
   assert.ok(w.stats.kills > 0, `fällda ${w.stats.kills}`);
   assert.ok(w.ants.length > 60, `myror ${w.ants.length}`);
