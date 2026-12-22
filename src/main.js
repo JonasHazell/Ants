@@ -1,4 +1,4 @@
-import { World, DT } from './sim.js';
+import { World, DT, WORLD_R } from './sim.js';
 import { View, SCENT_COLORS } from './render.js';
 import { BrainUI } from './ui-brain.js';
 import { makeRng, randomWeights, mutateWeights, serialize, parseWeights } from './brain.js';
@@ -11,19 +11,24 @@ const newSeed = () => Math.floor(Math.random() * 1e6);
 // ---------- sparat läge ----------
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* lagring saknas */ }
+if (saved.v !== 2) {
+  // Sparat före den stora världen: gamla standardvärden ska inte skugga de nya.
+  const old = { persistence: '1', maxEnemies: '3', piles: '7', maxAnts: '160' };
+  for (const id in old) if (saved[id] === old[id]) delete saved[id];
+}
 const SLIDERS = { persistence: (v) => `${v}×`, maxEnemies: String, piles: String, maxAnts: String };
 const fmtSpread = (v) => v.toFixed(1);
 let weights = Float32Array.from(TRAINED);
 let brainName = 'Tränad hjärna';
 try {
-  if (saved.weights) { weights = parseWeights(saved.weights); brainName = saved.name ?? 'Egen hjärna'; }
+  if (saved.weights && saved.name !== brainName) { weights = parseWeights(saved.weights); brainName = saved.name ?? 'Egen hjärna'; }
 } catch { /* gammalt format: behåll den tränade */ }
 
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const s = { weights: serialize(weights), name: brainName, seed: $('seed').value, spread: $('spread').value };
+    const s = { v: 2, weights: serialize(weights), name: brainName, seed: $('seed').value, spread: $('spread').value };
     for (const id in SLIDERS) s[id] = $(id).value;
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* lagring saknas */ }
   }, 300);
@@ -143,7 +148,14 @@ $('restart').onclick = $('ex-restart').onclick = restart;
 });
 for (const r of document.getElementsByName('speed')) r.onchange = () => { speed = +r.value; };
 for (const r of document.getElementsByName('tool')) r.onchange = () => { tool = r.value; };
-$('follow').onchange = (e) => { view.follow = e.target.checked; };
+$('follow').onchange = (e) => {
+  view.follow = e.target.checked;
+  if (view.follow && $('overview').checked) { $('overview').checked = false; view.overview(false); }
+};
+$('overview').onchange = (e) => {
+  view.follow = $('follow').checked = false;
+  view.overview(e.target.checked);
+};
 
 const tabs = [...document.querySelectorAll('#tabs button')];
 for (const b of tabs) b.onclick = () => {
@@ -170,7 +182,7 @@ $('view').addEventListener('pointerup', (e) => {
       const d = Math.hypot(a.x - x, a.z - z);
       if (d < best) { best = d; selected = a; }
     }
-  } else if (Math.hypot(x, z) < 49) {
+  } else if (Math.hypot(x, z) < WORLD_R - 1) {
     if (tool === 'food') world.addFood(x, z);
     else if (world.enemies.length < 40) world.addEnemy(x, z);
   }
@@ -211,6 +223,8 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 new ResizeObserver(() => view.resize()).observe($('view'));
+const foot = document.querySelector('footer');
+new ResizeObserver(() => document.body.style.setProperty('--foot', `${foot.offsetHeight}px`)).observe(foot);
 
 restart();
 setBrain(weights, brainName, { fresh: false, remember: false });

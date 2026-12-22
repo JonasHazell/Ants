@@ -1,10 +1,10 @@
 // Simuleringen, helt fristående från renderingen. Världen är en cirkelrund skiva runt boet i (0, 0).
 import { N_IN, N_HID, N_OUT, forward, makeRng } from './brain.js';
 
-export const WORLD_R = 50;
+export const WORLD_R = 130;
 export const NEST_R = 3.6;
-export const GRID = 104; // doftfältets rutor per sida
-export const CELL = 1;
+export const GRID = 176; // doftfältets rutor per sida
+export const CELL = 1.5;
 export const HALF = (GRID * CELL) / 2;
 export const DT = 1 / 30;
 
@@ -15,14 +15,17 @@ const ENEMY_SIGHT = 7;
 const ANTENNA = 1.6; // avstånd till doftproverna
 const FIELD_EVERY = 3; // doftfältet uppdateras var tredje steg
 const FIELD_MAX = 6;
+// Maten ligger glest och långt bort: myrorna ser bara FOOD_SIGHT och måste leta.
+const PILE_MIN = 32;
+const PILE_MAX = WORLD_R - 10;
 const SPAWN_COST = 4;
 const ENEMY_HP = 45;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Doft C är flyktig: den sprids snabbt och försvinner snabbt, som ett larm.
 export const SCENTS = [
-  { diffuse: 0.02, halfLife: 26 },
-  { diffuse: 0.02, halfLife: 26 },
+  { diffuse: 0.02, halfLife: 45 },
+  { diffuse: 0.02, halfLife: 45 },
   { diffuse: 0.1, halfLife: 4 },
 ];
 
@@ -51,14 +54,14 @@ export class Ant {
 export class World {
   constructor(weights, opts = {}) {
     this.weights = weights;
-    this.opts = { ants: 60, maxAnts: 160, maxEnemies: 3, piles: 7, persistence: 1, ...opts };
+    this.opts = { ants: 60, maxAnts: 160, maxEnemies: 5, piles: 6, persistence: 1, ...opts };
     this.rng = makeRng(opts.seed ?? 1);
     this.fields = SCENTS.map(() => new Float32Array(GRID * GRID));
     this._tmp = new Float32Array(GRID * GRID);
     this.time = 0;
     this.tick = 0;
     this.nextId = 1;
-    this.store = 60;
+    this.store = 80;
     this.stats = { delivered: 0, kills: 0, born: 0, starved: 0, eaten: 0, stolen: 0 };
     this.ants = [];
     this.enemies = [];
@@ -67,12 +70,12 @@ export class World {
     this.spawnTimer = 0;
     this.enemyTimer = 25;
     this.pileTimer = 0;
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 48; i++) {
       const r = 1 + this.rng() * 1.7;
       const p = this._freeSpot(12, WORLD_R - 4, r + 2);
       this.rocks.push({ ...p, r, spin: this.rng() * 6 });
     }
-    for (let i = 0; i < this.opts.piles; i++) this._randomPile(i < 3 ? 12 : 16, i < 3 ? 22 : 43);
+    for (let i = 0; i < this.opts.piles; i++) this._randomPile(PILE_MIN, i === 0 ? 50 : PILE_MAX);
     for (let i = 0; i < this.opts.ants; i++) this._hatch();
   }
 
@@ -101,7 +104,7 @@ export class World {
 
   _randomPile(min, max) {
     const p = this._freeSpot(min, max, 2.5);
-    this.addFood(p.x, p.z, 50 + Math.floor(this.rng() * 70));
+    this.addFood(p.x, p.z, 140 + Math.floor(this.rng() * 140));
   }
 
   addFood(x, z, amount = 80, kind = Math.floor(this.rng() * 3)) {
@@ -152,10 +155,11 @@ export class World {
       const d = s.diffuse;
       const f = this.fields[c];
       const t = this._tmp;
-      t.set(f);
       for (let j = 1; j < GRID - 1; j++) {
         for (let k = j * GRID + 1, end = k + GRID - 2; k < end; k++) {
-          const v = (f[k] * (1 - 4 * d) + d * (f[k - 1] + f[k + 1] + f[k - GRID] + f[k + GRID])) * keep;
+          const near = f[k - 1] + f[k + 1] + f[k - GRID] + f[k + GRID];
+          if (near === 0 && f[k] === 0) { t[k] = 0; continue; } // det mesta av världen luktar inget
+          const v = (f[k] * (1 - 4 * d) + d * near) * keep;
           t[k] = v < 0.002 ? 0 : v;
         }
       }
@@ -182,6 +186,8 @@ export class World {
       let best = null;
       let bd = range;
       for (const o of list) {
+        const reach = range + (o.r || 0);
+        if (Math.abs(o.x - a.x) > reach || Math.abs(o.z - a.z) > reach) continue;
         const d = Math.hypot(o.x - a.x, o.z - a.z) - (o.r || 0);
         if (d < bd) { bd = d; best = o; }
       }
@@ -205,6 +211,7 @@ export class World {
   _collide(o, radius) {
     for (const r of this.rocks) {
       const dx = o.x - r.x, dz = o.z - r.z;
+      if (dx > 4 || dx < -4 || dz > 4 || dz < -4) continue; // större än någon sten
       const d = Math.hypot(dx, dz) || 0.001;
       const min = r.r + radius;
       if (d < min) {
@@ -280,7 +287,7 @@ export class World {
     let bd = 7;
     if (!e.leaving) {
       for (const a of this.ants) {
-        const d = a.dead ? Infinity : Math.hypot(a.x - e.x, a.z - e.z);
+        const d = a.dead || Math.abs(a.x - e.x) > bd || Math.abs(a.z - e.z) > bd ? Infinity : Math.hypot(a.x - e.x, a.z - e.z);
         if (d < bd) { bd = d; prey = a; }
       }
     }
@@ -344,9 +351,9 @@ export class World {
       }
     }
     this.pileTimer += dt;
-    if (this.pileTimer > 9) {
+    if (this.pileTimer > 20) {
       this.pileTimer = 0;
-      if (this.piles.length < this.opts.piles) this._randomPile(12, 43);
+      if (this.piles.length < this.opts.piles) this._randomPile(PILE_MIN, PILE_MAX);
     }
     this.enemyTimer -= dt;
     if (this.enemyTimer <= 0) {

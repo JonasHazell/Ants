@@ -81,11 +81,11 @@ footer input:focus-visible + span { outline: 2px solid var(--ink); outline-offse
   dd { font-size: 18px; }
   footer { right: 16px; bottom: 12px; gap: 6px; }
   footer span { padding: 0 10px; font-size: 14px; }
-  #tabs { display: flex; gap: 6px; position: fixed; right: 16px; bottom: 124px; z-index: 2; }
+  #tabs { display: flex; gap: 6px; position: fixed; right: 16px; bottom: calc(var(--foot, 104px) + 20px); z-index: 2; }
   #tabs button { background: var(--bark); }
   #tabs [aria-expanded=true] { background: var(--ink); color: #2a1a0c; }
   .panel { display: none; }
   .panel.open { display: flex; z-index: 1; }
-  #world, #brain { left: auto; right: 16px; top: auto; bottom: 176px; width: min(384px, calc(100% - 32px)); max-height: 52%; }
+  #world, #brain { left: auto; right: 16px; top: auto; bottom: calc(var(--foot, 104px) + 72px); width: min(384px, calc(100% - 32px)); max-height: calc(100% - var(--foot, 104px) - 200px); }
   #extinct { left: 50%; }
 }

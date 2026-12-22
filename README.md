@@ -28,6 +28,7 @@ Att plocka upp mat, lämna den i boet och äta där sker automatiskt när myran 
 
 ## Världen
 
+- Världen är 260 enheter tvärs över och maten ligger glest, minst 32 enheter från boet. En myra ser mat på bara 6 enheters håll, så den måste leta eller följa ett doftspår. "Hela världen" visar letandet uppifrån (djuren ritas då större).
 - Mat i förrådet blir nya myror. Myror som inte äter i boet svälter.
 - Spindlar jagar myror och stjäl ur förrådet. De har 45 i hälsa, så det krävs flera myror för att fälla dem. En fälld spindel blir mat.
 - Doftpartiklarna ritas direkt ur samma doftfält som myrorna luktar på.

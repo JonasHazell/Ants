@@ -5,6 +5,7 @@ import { makeRng } from './brain.js';
 import { antGeometry, spiderGeometry, walkerMesh } from './models.js';
 
 export const SCENT_COLORS = ['#b9e24b', '#58c4f2', '#ff5470'];
+const HOME_CAM = [-27, 40, 54];
 const MAX_ANTS = 420;
 const MAX_ENEMIES = 40;
 const CRUMBS = 46; // synliga matbitar per hög
@@ -37,14 +38,14 @@ export class View {
     this.renderer.toneMappingExposure = 1.4;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#b08a72', 75, 190);
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.3, 600);
-    this.camera.position.set(-20, 27, 38);
+    this.scene.fog = new THREE.Fog('#b08a72', 150, 420);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 1400);
+    this.camera.position.set(...HOME_CAM);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = 1.45;
     this.controls.minDistance = 4;
-    this.controls.maxDistance = 110;
+    this.controls.maxDistance = 520;
     this.time = 0;
     this.follow = false;
     this.wind = { value: 0 };
@@ -63,17 +64,17 @@ export class View {
 
   _light() {
     this.scene.add(new THREE.HemisphereLight('#a9b9cf', '#4a3626', 1.25));
-    const sun = new THREE.DirectionalLight('#ffc58a', 3.1);
+    const sun = this.sun = new THREE.DirectionalLight('#ffc58a', 3.1);
     sun.position.set(-55, 48, -30);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     const c = sun.shadow.camera;
-    c.left = c.bottom = -56; c.right = c.top = 56; c.near = 1; c.far = 160;
+    c.near = 1; c.far = 420;
     sun.shadow.normalBias = 0.05;
     sun.shadow.bias = -0.0005;
-    this.scene.add(sun);
+    this.scene.add(sun, sun.target);
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(400, 24, 12),
+      new THREE.SphereGeometry(900, 24, 12),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, fog: false,
         vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -87,15 +88,20 @@ export class View {
   }
 
   _ground() {
-    const g = new THREE.PlaneGeometry(320, 320, 260, 260).rotateX(-Math.PI / 2);
+    const g = new THREE.PlaneGeometry(500, 500, 330, 330).rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     const col = new Float32Array(p.count * 3);
     const rng = makeRng(5);
+    // Tätt rutnät i världen, glest utanför: marken når då bortom synhåll.
+    const far = (v) => Math.sign(v) * (Math.abs(v) + Math.max(0, Math.abs(v) - 150) * 5);
     const soil = new THREE.Color('#4c3727'), moss = new THREE.Color('#4a5a2b'), sand = new THREE.Color('#94683f');
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i), d = Math.hypot(x, z);
-      p.setY(i, groundHeight(x, z));
-      const n = Math.sin(x * 0.17 + Math.sin(z * 0.12) * 2) * Math.sin(z * 0.15 + 2) + (rng() - 0.5) * 0.5;
+      const x = far(p.getX(i)), z = far(p.getZ(i)), d = Math.hypot(x, z);
+      p.setXYZ(i, x, groundHeight(x, z), z);
+      // Brusiga fläckar i tre vridna skalor, så att mönstret inte upprepar sig.
+      const n = Math.sin(x * 0.043 + Math.sin(z * 0.061 + 1) * 2.1) * Math.sin(z * 0.037 - x * 0.019 + 2)
+        + 0.6 * Math.sin(x * 0.11 + z * 0.083 + Math.sin(z * 0.17) * 1.4) * Math.sin(z * 0.131 - x * 0.071)
+        + 0.3 * Math.sin(x * 0.29 - z * 0.21) * Math.sin(z * 0.33 + x * 0.13) + (rng() - 0.5) * 0.5;
       this.c.copy(soil).lerp(moss, smooth(0, 0.9, n) * 0.75 + smooth(WORLD_R - 3, WORLD_R + 8, d) * 0.6);
       this.c.lerp(sand, 1 - smooth(4, 11 + n * 2, d)).multiplyScalar(0.85 + rng() * 0.3);
       this.c.toArray(col, i * 3);
@@ -160,13 +166,13 @@ export class View {
         });
       }
     };
-    for (let i = 0; i < 70; i++) tuft(ring(13, WORLD_R - 2), 5, 0.8, 2.2, 0.9);
-    for (let i = 0; i < 330; i++) tuft(ring(WORLD_R + 1, WORLD_R + 42), 9, 3, 10, 3.5);
+    for (let i = 0; i < 380; i++) tuft(ring(13, WORLD_R - 2), 5, 0.8, 2.2, 0.9);
+    for (let i = 0; i < 800; i++) tuft(ring(WORLD_R + 1, WORLD_R + 42), 9, 3, 10, 3.5);
     this._instances(blade, grassMat, grass, false);
 
     // Svampar i utkanten
     const stem = [], cap = [], dots = [];
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 38; i++) {
       const p = ring(WORLD_R + 2, WORLD_R + 22);
       const h = 3.5 + rng() * 6, y = groundHeight(p.x, p.z), w = h * 0.55;
       stem.push({ ...p, y: y + h / 2, s: [h * 0.11, h, h * 0.11] });
@@ -187,7 +193,7 @@ export class View {
 
     // Grus, och barr som stacken är byggd av
     const grit = [];
-    for (let i = 0; i < 900; i++) {
+    for (let i = 0; i < 4500; i++) {
       const s = 0.06 + rng() * 0.18;
       grit.push({ ...ring(3, WORLD_R + 5), s: [s, s * 0.7, s], ry: rng() * 6, color: ['#7b6a58', '#9c8466', '#5b4a3c'][i % 3] });
     }
@@ -235,7 +241,7 @@ export class View {
     this.scentTex.magFilter = this.scentTex.minFilter = THREE.LinearFilter;
     const rng = makeRng(3);
     const pos = [], info = [];
-    const PER_CELL = 3;
+    const PER_CELL = 4;
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const cx = (i + 0.5) * CELL - HALF, cz = (j + 0.5) * CELL - HALF;
       if (Math.hypot(cx, cz) > WORLD_R + 1) continue;
@@ -317,8 +323,35 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 60 : 45;
+    // På breda skärmar ligger panelerna över kanterna: centrera i ytan mellan dem.
+    this.free = w > 1080 ? w - 672 : w;
+    if (w > 1080) this.camera.setViewOffset(w, h, 72, 0, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.scentU.uScale.value = this.renderer.domElement.height / Math.tan((this.camera.fov * Math.PI) / 360) / 2;
+  }
+
+  /** Skuggorna täcker området man tittar på, inte hela världen. */
+  _aimSun() {
+    const t = this.controls.target;
+    const half = this.camera.position.distanceTo(t) > 110 ? 145 : 65;
+    const x = half > 100 ? 0 : Math.round(t.x / 8) * 8, z = half > 100 ? 0 : Math.round(t.z / 8) * 8;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x - 137, 120, z - 75);
+    const c = this.sun.shadow.camera;
+    if (c.right !== half) {
+      c.left = c.bottom = -half;
+      c.right = c.top = half;
+      c.updateProjectionMatrix();
+    }
+  }
+
+  /** Växlar mellan hela världen rakt uppifrån och boet på nära håll. */
+  overview(on) {
+    this.controls.target.set(0, 0, 0);
+    const fit = (WORLD_R + 6) / Math.tan((this.camera.fov * Math.PI) / 360) / Math.min(1, this.free / this.renderer.domElement.clientHeight);
+    if (on) this.camera.position.set(0, Math.min(fit, 519), 1);
+    else this.camera.position.set(...HOME_CAM);
   }
 
   /** Markpunkten under en skärmposition, eller null. */
@@ -358,20 +391,22 @@ export class View {
     const { o, c } = this;
     const v = new THREE.Vector3();
 
+    // På långt håll ritas djuren större, annars syns de inte.
+    const big = Math.max(1, Math.min(2.4, this.camera.position.distanceTo(this.controls.target) / 130));
     let nc = 0;
     const na = Math.min(w.ants.length, MAX_ANTS);
     const walk = this.ants.geometry.attributes.aWalk;
     for (let i = 0; i < na; i++) {
       const a = w.ants[i];
       this._glide(a, k);
-      this._place(this.ants, i, a, 0.6, 1);
+      this._place(this.ants, i, a, 0.6, big);
       walk.array[i] = a.walked * 5;
       this.ants.setColorAt(i, a.biting ? c.setRGB(2.4, 1.1, 0.9) : c.setScalar(0.55 + 0.45 * a.health));
       if (a.carry) {
         const f = FOOD[a.kind];
         v.set(1.05, 0.5, 0).applyMatrix4(o.matrix);
         o.position.copy(v);
-        o.scale.set(...f.s).multiplyScalar(0.8);
+        o.scale.set(...f.s).multiplyScalar(0.8 * big);
         o.updateMatrix();
         this.carried.setMatrixAt(nc, o.matrix);
         this.carried.setColorAt(nc++, c.set(f.color));
@@ -387,7 +422,7 @@ export class View {
     for (let i = 0; i < ne; i++) {
       const e = w.enemies[i];
       this._glide(e, k);
-      this._place(this.enemies, i, e, 1.2, 1);
+      this._place(this.enemies, i, e, 1.2, big);
       ew.array[i] = e.walked * 2.6;
       this.enemies.setColorAt(i, e.hurt > 0 ? c.setRGB(2.6, 1.2, 1.1) : c.set('#fff'));
       if (e.hp < e.maxHp) {
@@ -436,6 +471,7 @@ export class View {
     this.scentTex.needsUpdate = true;
 
     this.marker.visible = !!selected;
+    this.marker.scale.setScalar(big * big);
     if (selected && selected.rx !== undefined) {
       const y = groundHeight(selected.rx, selected.rz);
       this.marker.position.set(selected.rx, y + 0.15, selected.rz);
@@ -448,6 +484,10 @@ export class View {
     this.controls.update();
     const floor = groundHeight(this.camera.position.x, this.camera.position.z) + 0.8;
     if (this.camera.position.y < floor) this.camera.position.y = floor;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.scene.fog.near = 90 + dist;
+    this.scene.fog.far = 330 + dist;
+    this._aimSun();
     this.renderer.render(this.scene, this.camera);
   }
 }

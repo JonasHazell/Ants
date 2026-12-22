@@ -34,8 +34,8 @@
   <div id="scents"></div>
   <label class="range">Doftens livslängd <output></output><input type="range" id="persistence" min="0.25" max="3" step="0.25" value="1"></label>
   <h2>Miljö</h2>
-  <label class="range">Högst antal fiender <output></output><input type="range" id="maxEnemies" min="0" max="12" step="1" value="3"></label>
-  <label class="range">Mathögar <output></output><input type="range" id="piles" min="0" max="15" step="1" value="7"></label>
+  <label class="range">Högst antal fiender <output></output><input type="range" id="maxEnemies" min="0" max="20" step="1" value="5"></label>
+  <label class="range">Mathögar <output></output><input type="range" id="piles" min="0" max="20" step="1" value="6"></label>
   <label class="range">Högst antal myror <output></output><input type="range" id="maxAnts" min="20" max="400" step="20" value="160"></label>
   <button id="restart">Starta om kolonin</button>
 </section>
@@ -78,6 +78,7 @@
     <label><input type="radio" name="tool" value="food"><span>Lägg mat</span></label>
     <label><input type="radio" name="tool" value="enemy"><span>Släpp fiende</span></label>
   </fieldset>
+  <label class="follow"><input type="checkbox" id="overview"><span>Hela världen</span></label>
   <label class="follow"><input type="checkbox" id="follow"><span>Följ myran</span></label>
   <fieldset id="speeds"><legend>Hastighet</legend>
     <label><input type="radio" name="speed" value="0"><span>Paus</span></label>

@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { World, DT } from '../src/sim.js';
+import { TRAINED } from '../src/trained.js';
 import { N_WEIGHTS, handmadeWeights, makeRng, mutateWeights, serialize } from '../src/brain.js';
 
 export function evaluate(weights, seeds, seconds) {
@@ -27,8 +28,8 @@ if (!isMainThread) {
   parentPort.on('message', ({ i, w, seeds, seconds }) =>
     parentPort.postMessage({ i, r: evaluate(w, seeds, seconds) }));
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const gens = +(process.argv[2] ?? 40);
-  const seconds = +(process.argv[3] ?? 180);
+  const gens = +(process.argv[2] ?? 26);
+  const seconds = +(process.argv[3] ?? 240);
   const POP = 32;
   const ELITE = 6;
   const rng = makeRng(2024);
@@ -47,7 +48,7 @@ if (!isMainThread) {
   });
 
   const start = handmadeWeights();
-  let elite = [start];
+  let elite = [start, Float32Array.from(TRAINED)]; // bygg vidare på förra träningen
   for (let g = 0; g < gens; g++) {
     const amount = 0.7 * (1 - g / gens) + 0.15;
     const pop = [...elite];
@@ -64,12 +65,13 @@ if (!isMainThread) {
     console.log(g, JSON.stringify(res[order[0][1]]));
   }
   const seeds = Array.from({ length: 12 }, (_, i) => 9000 + i);
-  const final = await evalAll([start, ...elite], seeds);
+  const final = await evalAll([start, Float32Array.from(TRAINED), ...elite], seeds);
   console.log('handgjord', JSON.stringify(final[0]));
-  let best = 1;
-  for (let i = 2; i < final.length; i++) if (final[i].fitness > final[best].fitness) best = i;
+  console.log('förra    ', JSON.stringify(final[1]));
+  let best = 2;
+  for (let i = 3; i < final.length; i++) if (final[i].fitness > final[best].fitness) best = i;
   console.log('tränad   ', JSON.stringify(final[best]));
   writeFileSync(new URL('../src/trained.js', import.meta.url),
-    `// Genererad av tools/train.js\nexport const TRAINED = ${serialize(elite[best - 1])};\n`);
+    `// Genererad av tools/train.js\nexport const TRAINED = ${serialize(elite[best - 2])};\n`);
   for (const wk of pool) wk.terminate();
 }
