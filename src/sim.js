@@ -22,12 +22,8 @@ const SPAWN_COST = 4;
 const ENEMY_HP = 45;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// Doft C är flyktig: den sprids snabbt och försvinner snabbt, som ett larm.
-export const SCENTS = [
-  { diffuse: 0.02, halfLife: 45 },
-  { diffuse: 0.02, halfLife: 45 },
-  { diffuse: 0.1, halfLife: 4 },
-];
+const SCENT_DIFFUSE = 0.02;
+const SCENT_HALF_LIFE = 45;
 
 export class Ant {
   constructor(id, x, z, dir) {
@@ -41,7 +37,6 @@ export class Ant {
     this.kind = 0; // sorts mat den bär
     this.speed = 0;
     this.walked = 0;
-    this.noise = 0;
     this.biting = false;
     this.age = 0;
     this.dead = false;
@@ -56,8 +51,10 @@ export class World {
     this.weights = weights;
     this.opts = { ants: 60, maxAnts: 160, maxEnemies: 5, piles: 6, persistence: 1, ...opts };
     this.rng = makeRng(opts.seed ?? 1);
-    this.fields = SCENTS.map(() => new Float32Array(GRID * GRID));
-    this._tmp = new Float32Array(GRID * GRID);
+    this.scent = new Float32Array(GRID * GRID); // mängd doft
+    this.scentSum = new Float32Array(GRID * GRID); // mängd gånger typ
+    this._tmpM = new Float32Array(GRID * GRID);
+    this._tmpS = new Float32Array(GRID * GRID);
     this.time = 0;
     this.tick = 0;
     this.nextId = 1;
@@ -133,79 +130,81 @@ export class World {
     return e;
   }
 
-  fieldAt(c, x, z) {
+  _cell(x, z) {
     const i = Math.floor((x + HALF) / CELL);
     const j = Math.floor((z + HALF) / CELL);
-    return i < 0 || j < 0 || i >= GRID || j >= GRID ? 0 : this.fields[c][j * GRID + i];
+    return i < 0 || j < 0 || i >= GRID || j >= GRID ? -1 : j * GRID + i;
   }
 
-  _emit(c, x, z, amount) {
-    const i = Math.floor((x + HALF) / CELL);
-    const j = Math.floor((z + HALF) / CELL);
-    if (i < 0 || j < 0 || i >= GRID || j >= GRID) return;
-    const f = this.fields[c];
-    const k = j * GRID + i;
-    f[k] = Math.min(FIELD_MAX, f[k] + amount);
+  /** Doften på en plats: {amount, type}, där type är blandningens snitt mellan -1 och 1. */
+  scentAt(x, z) {
+    const k = this._cell(x, z);
+    const amount = k < 0 ? 0 : this.scent[k];
+    return { amount, type: amount > 0 ? this.scentSum[k] / amount : 0 };
   }
 
-  _updateFields(dt) {
-    for (let c = 0; c < 3; c++) {
-      const s = SCENTS[c];
-      const keep = Math.pow(0.5, dt / (s.halfLife * this.opts.persistence));
-      const d = s.diffuse;
-      const f = this.fields[c];
-      const t = this._tmp;
-      for (let j = 1; j < GRID - 1; j++) {
-        for (let k = j * GRID + 1, end = k + GRID - 2; k < end; k++) {
-          const near = f[k - 1] + f[k + 1] + f[k - GRID] + f[k + GRID];
-          if (near === 0 && f[k] === 0) { t[k] = 0; continue; } // det mesta av världen luktar inget
-          const v = (f[k] * (1 - 4 * d) + d * near) * keep;
-          t[k] = v < 0.002 ? 0 : v;
-        }
+  emit(x, z, amount, type) {
+    const k = this._cell(x, z);
+    if (k < 0) return;
+    const total = this.scent[k] + amount;
+    const fit = Math.min(1, FIELD_MAX / total); // full ruta: mängden kapas, blandningen behålls
+    this.scent[k] = total * fit;
+    this.scentSum[k] = (this.scentSum[k] + amount * type) * fit;
+  }
+
+  /** Sprider och avdunstar doften. Mängd och typsumma följs åt, så typen bevaras när doften försvagas. */
+  _updateScent(dt) {
+    const keep = Math.pow(0.5, dt / (SCENT_HALF_LIFE * this.opts.persistence));
+    const side = SCENT_DIFFUSE * keep;
+    const mid = (1 - 4 * SCENT_DIFFUSE) * keep;
+    const m = this.scent, s = this.scentSum, m2 = this._tmpM, s2 = this._tmpS;
+    for (let j = 1; j < GRID - 1; j++) {
+      for (let k = j * GRID + 1, end = k + GRID - 2; k < end; k++) {
+        const v = m[k] * mid + (m[k - 1] + m[k + 1] + m[k - GRID] + m[k + GRID]) * side;
+        if (v < 0.002) { m2[k] = 0; s2[k] = 0; continue; }
+        m2[k] = v;
+        s2[k] = s[k] * mid + (s[k - 1] + s[k + 1] + s[k - GRID] + s[k + GRID]) * side;
       }
-      this.fields[c] = t;
-      this._tmp = f;
     }
+    this.scent = m2; this.scentSum = s2; this._tmpM = m; this._tmpS = s;
+  }
+
+  /** Närmaste föremål inom räckhåll som {o, d}, eller null. */
+  _nearest(list, a, range) {
+    let best = null;
+    let bd = range;
+    for (const o of list) {
+      const reach = range + (o.r || 0);
+      if (Math.abs(o.x - a.x) > reach || Math.abs(o.z - a.z) > reach) continue;
+      const d = Math.hypot(o.x - a.x, o.z - a.z) - (o.r || 0);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best && { o: best, d: Math.max(0, bd) };
   }
 
   /** Fyller myrans indata. Sidvärden och sväng är positiva åt höger, negativa åt vänster. */
   _sense(a) {
     const v = a.input;
-    const dr = a.dir + 0.7;
-    const dl = a.dir - 0.7;
-    const rx = a.x + Math.cos(dr) * ANTENNA, rz = a.z + Math.sin(dr) * ANTENNA;
-    const lx = a.x + Math.cos(dl) * ANTENNA, lz = a.z + Math.sin(dl) * ANTENNA;
-    for (let c = 0; c < 3; c++) {
-      const r = this.fieldAt(c, rx, rz);
-      const l = this.fieldAt(c, lx, lz);
-      const sum = r + l;
-      v[c * 2] = sum / (sum + 1);
-      v[c * 2 + 1] = (r - l) / (sum + 0.05);
-    }
-    const look = (list, range, k) => {
-      let best = null;
-      let bd = range;
-      for (const o of list) {
-        const reach = range + (o.r || 0);
-        if (Math.abs(o.x - a.x) > reach || Math.abs(o.z - a.z) > reach) continue;
-        const d = Math.hypot(o.x - a.x, o.z - a.z) - (o.r || 0);
-        if (d < bd) { bd = d; best = o; }
-      }
-      v[k] = best ? 1 - Math.max(0, bd) / range : 0;
-      v[k + 1] = best ? Math.sin(Math.atan2(best.z - a.z, best.x - a.x) - a.dir) : 0;
-      return best;
-    };
-    look(this.piles, FOOD_SIGHT, 6);
-    const enemy = look(this.enemies, ENEMY_SIGHT, 8);
+    const kr = this._cell(a.x + Math.cos(a.dir + 0.7) * ANTENNA, a.z + Math.sin(a.dir + 0.7) * ANTENNA);
+    const kl = this._cell(a.x + Math.cos(a.dir - 0.7) * ANTENNA, a.z + Math.sin(a.dir - 0.7) * ANTENNA);
+    const mr = kr < 0 ? 0 : this.scent[kr], ml = kl < 0 ? 0 : this.scent[kl];
+    const sr = kr < 0 ? 0 : this.scentSum[kr], sl = kl < 0 ? 0 : this.scentSum[kl];
+    const sum = mr + ml;
+    v[0] = sum / (sum + 1);
+    v[1] = (mr - ml) / (sum + 0.05);
+    v[2] = (sr + sl) / (sum + 0.05);
+    // Åt vilket håll typen drar mot 1. Ihop med v[1] räcker det för att skilja ut spår av olika typ.
+    v[3] = (sr - sl) / (sum + 0.05);
+    const food = this._nearest(this.piles, a, FOOD_SIGHT);
+    v[4] = food ? Math.sin(Math.atan2(food.o.z - a.z, food.o.x - a.x) - a.dir) : 0;
+    const enemy = this._nearest(this.enemies, a, ENEMY_SIGHT);
+    v[5] = enemy ? 1 - enemy.d / ENEMY_SIGHT : 0;
     const home = Math.atan2(-a.z, -a.x) - a.dir;
-    v[10] = a.carry ? 1 : 0;
-    v[11] = Math.sin(home);
-    v[12] = Math.cos(home);
-    v[13] = a.energy;
-    a.noise += (-a.noise * 0.8) * DT + (this.rng() - 0.5) * 0.62;
-    a.noise = Math.max(-1, Math.min(1, a.noise));
-    v[14] = a.noise;
-    return enemy;
+    v[6] = a.carry ? 1 : 0;
+    v[7] = Math.sin(home);
+    v[8] = Math.cos(home);
+    v[9] = a.energy;
+    return enemy && enemy.o;
   }
 
   _collide(o, radius) {
@@ -236,7 +235,7 @@ export class World {
     const enemy = this._sense(a);
     const out = a.output;
     forward(this.weights, a.input, a.hidden, out);
-    const attack = out[5] > 0;
+    const attack = out[4] > 0;
 
     a.dir = wrap(a.dir + out[0] * TURN_RATE * dt);
     a.speed = ANT_SPEED * (out[1] * 0.5 + 0.5) * (a.carry ? 0.85 : 1) * (attack ? 0.8 : 1);
@@ -245,7 +244,7 @@ export class World {
     a.walked += a.speed * dt;
     if (this._collide(a, 0.4)) a.dir = wrap(Math.atan2(-a.z, -a.x) + (this.rng() - 0.5) * 2);
 
-    for (let c = 0; c < 3; c++) if (out[2 + c] > 0) this._emit(c, a.x, a.z, out[2 + c] * 1.6 * dt);
+    if (out[2] > 0) this.emit(a.x, a.z, out[2] * 1.6 * dt, out[3]);
 
     a.age += dt;
     a.energy -= dt * (attack ? 0.011 : 0.007); // stridsberedskap kostar energi
@@ -339,7 +338,7 @@ export class World {
     this.ants = this.ants.filter((a) => !a.dead);
     this.enemies = this.enemies.filter((e) => !e.dead);
     this.piles = this.piles.filter((p) => p.amount > 0);
-    if (++this.tick % FIELD_EVERY === 0) this._updateFields(dt * FIELD_EVERY);
+    if (++this.tick % FIELD_EVERY === 0) this._updateScent(dt * FIELD_EVERY);
 
     this.spawnTimer += dt;
     if (this.spawnTimer > 1) {

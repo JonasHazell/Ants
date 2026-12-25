@@ -4,7 +4,7 @@ import { GRID, CELL, HALF, WORLD_R, NEST_R } from './sim.js';
 import { makeRng } from './brain.js';
 import { antGeometry, spiderGeometry, walkerMesh } from './models.js';
 
-export const SCENT_COLORS = ['#b9e24b', '#58c4f2', '#ff5470'];
+export const SCENT_COLORS = ['#4aa8ff', '#ff5aa5', '#c6ee48']; // dofttyp -1, 0 och 1
 const HOME_CAM = [-27, 40, 54];
 const MAX_ANTS = 420;
 const MAX_ENEMIES = 40;
@@ -49,7 +49,6 @@ export class View {
     this.time = 0;
     this.follow = false;
     this.wind = { value: 0 };
-    this.scentOn = new THREE.Vector3(1, 1, 1);
     this.o = new THREE.Object3D();
     this.o.rotation.order = 'YXZ';
     this.c = new THREE.Color();
@@ -241,40 +240,40 @@ export class View {
     this.scentTex.magFilter = this.scentTex.minFilter = THREE.LinearFilter;
     const rng = makeRng(3);
     const pos = [], info = [];
-    const PER_CELL = 4;
+    const PER_CELL = 7;
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const cx = (i + 0.5) * CELL - HALF, cz = (j + 0.5) * CELL - HALF;
       if (Math.hypot(cx, cz) > WORLD_R + 1) continue;
-      for (let c = 0; c < 3; c++) for (let k = 0; k < PER_CELL; k++) {
+      for (let k = 0; k < PER_CELL; k++) {
         const x = cx + (rng() - 0.5) * CELL, z = cz + (rng() - 0.5) * CELL;
         pos.push(x, groundHeight(x, z), z);
-        info.push(c, (k + rng()) / PER_CELL, rng());
+        info.push((k + rng()) / PER_CELL, rng());
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 3)); // kanal, tröskel, slump
+    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 2)); // tröskel, slump
     this.scentU = {
-      uField: { value: this.scentTex }, uTime: { value: 0 }, uScale: { value: 1 }, uOn: { value: this.scentOn },
+      uField: { value: this.scentTex }, uTime: { value: 0 }, uScale: { value: 1 }, uOn: { value: 1 },
       uColors: { value: SCENT_COLORS.map((h) => new THREE.Color(h)) },
     };
     const m = new THREE.ShaderMaterial({
       uniforms: this.scentU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `
-        uniform sampler2D uField; uniform float uTime, uScale; uniform vec3 uOn, uColors[3];
-        attribute vec3 aInfo; varying vec4 vCol;
+        uniform sampler2D uField; uniform float uTime, uScale, uOn; uniform vec3 uColors[3];
+        attribute vec2 aInfo; varying vec4 vCol;
         void main() {
-          vec3 f = texture2D(uField, position.xz / ${(GRID * CELL).toFixed(1)} + 0.5).rgb * uOn;
-          int ch = int(aInfo.x + 0.5);
-          float v = ch == 0 ? f.r : ch == 1 ? f.g : f.b;
-          vec3 col = ch == 0 ? uColors[0] : ch == 1 ? uColors[1] : uColors[2];
+          vec2 f = texture2D(uField, position.xz / ${(GRID * CELL).toFixed(1)} + 0.5).rg;
+          float v = f.r * f.r * uOn;
+          float type = clamp(f.g / max(f.r, 0.004), 0.0, 1.0); // 0..1 motsvarar typ -1..1
+          vec3 col = type < 0.5 ? mix(uColors[0], uColors[1], type * 2.0) : mix(uColors[1], uColors[2], type * 2.0 - 1.0);
           // Fler partiklar tänds ju starkare doften är.
-          float lit = smoothstep(aInfo.y * 0.75, aInfo.y * 0.75 + 0.12, v);
-          float t = fract(uTime * (0.12 + aInfo.z * 0.12) + aInfo.z * 7.0);
+          float lit = smoothstep(aInfo.x * 0.75, aInfo.x * 0.75 + 0.12, v);
+          float t = fract(uTime * (0.12 + aInfo.y * 0.12) + aInfo.y * 7.0);
           vec3 p = position;
           p.y += 0.15 + t * (0.7 + v * 1.3);
-          p.x += sin(uTime * 0.7 + aInfo.z * 40.0) * 0.25;
-          p.z += cos(uTime * 0.6 + aInfo.z * 60.0) * 0.25;
+          p.x += sin(uTime * 0.7 + aInfo.y * 40.0) * 0.25;
+          p.z += cos(uTime * 0.6 + aInfo.y * 60.0) * 0.25;
           vCol = vec4(col, lit * sin(t * 3.1416) * (0.35 + v * 0.55));
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = lit > 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
@@ -464,9 +463,12 @@ export class View {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
 
-    for (let ch = 0; ch < 3; ch++) {
-      const f = w.fields[ch];
-      for (let i = 0; i < f.length; i++) this.scentData[i * 4 + ch] = (f[i] / (f[i] + 1)) * 255;
+    // Röd: roten ur styrkan (ger precision åt svag doft). Grön: samma gånger typen omräknad till 0..1.
+    for (let i = 0; i < w.scent.length; i++) {
+      const m = w.scent[i];
+      const v = Math.sqrt(m / (m + 1)) * 255;
+      this.scentData[i * 4] = v;
+      this.scentData[i * 4 + 1] = m > 0 ? v * (w.scentSum[i] / m + 1) * 0.5 : 0;
     }
     this.scentTex.needsUpdate = true;
 

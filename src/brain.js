@@ -2,28 +2,22 @@
 // Vikterna ligger i en enda platt lista: först [dold][indata+bias], sedan [utdata][dold+bias].
 
 export const INPUTS = [
-  { id: 'aStr', name: 'Doft A, styrka' },
-  { id: 'aDir', name: 'Doft A, sida' },
-  { id: 'bStr', name: 'Doft B, styrka' },
-  { id: 'bDir', name: 'Doft B, sida' },
-  { id: 'cStr', name: 'Doft C, styrka' },
-  { id: 'cDir', name: 'Doft C, sida' },
-  { id: 'foodNear', name: 'Mat, närhet' },
+  { id: 'scent', name: 'Doft, styrka' },
+  { id: 'scentDir', name: 'Doft, sida' },
+  { id: 'type', name: 'Dofttyp' },
+  { id: 'typeDir', name: 'Dofttyp, sida' },
   { id: 'foodDir', name: 'Mat, sida' },
   { id: 'enemyNear', name: 'Fiende, närhet' },
-  { id: 'enemyDir', name: 'Fiende, sida' },
   { id: 'carry', name: 'Bär mat' },
   { id: 'homeDir', name: 'Boet, sida' },
   { id: 'homeFwd', name: 'Boet, framåt' },
   { id: 'energy', name: 'Energi' },
-  { id: 'noise', name: 'Slump' },
 ];
 export const OUTPUTS = [
   { id: 'turn', name: 'Sväng' },
   { id: 'speed', name: 'Fart' },
-  { id: 'emitA', name: 'Släpp doft A' },
-  { id: 'emitB', name: 'Släpp doft B' },
-  { id: 'emitC', name: 'Släpp doft C' },
+  { id: 'emit', name: 'Släpp doft' },
+  { id: 'emitType', name: 'Välj dofttyp' },
   { id: 'attack', name: 'Anfall' },
 ];
 export const N_IN = INPUTS.length;
@@ -101,15 +95,14 @@ export function handmadeWeights() {
     for (const [k, v] of Object.entries(spec)) w[outputIndex(out[id], k === 'bias' ? N_HID : +k)] = v;
   };
   hid(0, { homeDir: 2, carry: 4, bias: -4 }); // styr hem med mat
-  hid(1, { foodDir: 2.5, aDir: 1.2, enemyDir: 1.5, cDir: 0.8, homeDir: -0.3, noise: 1, carry: -5 }); // leta
+  hid(1, { foodDir: 2.5, scentDir: 0.6, typeDir: 0.6, homeDir: -0.3, carry: -5 }); // leta
   hid(2, { carry: 4, bias: -2 }); // bär jag mat?
   hid(3, { enemyNear: 6, bias: -1 }); // ser jag en fiende?
   hid(4, { homeDir: 2, energy: -12, bias: 3 }); // styr hem när jag är hungrig
   o('turn', { 0: 2, 1: 2, 4: 2, bias: 4 });
   o('speed', { bias: 1.5 });
-  o('emitA', { 2: 1.5, bias: -0.2 });
-  o('emitB', { 2: -0.5, bias: -0.2 });
-  o('emitC', { 3: 1.5 });
+  o('emit', { 2: 1.5, bias: -0.2 });
+  o('emitType', { 2: 2 }); // med mat: typ nära 1, utan: nära -1
   o('attack', { 3: 2 });
   return w;
 }

@@ -14,16 +14,18 @@ Inget byggsteg och inga paket att installera. Three.js ligger i `vendor/`. Filer
 
 ## Hjärnan
 
-15 indata → 8 dolda noder → 6 utdata, med tanh, totalt 182 vikter (`src/brain.js`).
+10 indata → 8 dolda noder → 5 utdata, med tanh, totalt 133 vikter (`src/brain.js`).
 
 | Myran känner | Myran styr |
 | --- | --- |
-| Doft A, B och C: styrka, och sida (höger +, vänster −) | Sväng |
-| Närmaste mat: närhet och sida | Fart |
-| Närmaste fiende: närhet och sida | Släpp doft A, B, C (över 0) |
-| Om den bär mat, var boet ligger, energi, slump | Anfall (över 0) |
+| Doft: styrka och sida (höger +, vänster −) | Sväng |
+| Dofttyp: snittet vid antennerna, och åt vilken sida typen drar mot 1 | Fart |
+| Åt vilken sida närmaste mat ligger | Släpp doft (över 0) |
+| Hur nära närmaste fiende är | Vilken typ doften har, −1 till 1 |
+| Om den bär mat, var boet ligger, energi | Anfall (över 0) |
 
-Dofternas innebörd är inte inprogrammerad, den bestäms av vikterna. Doft C sprids och avdunstar snabbare än A och B.
+Det finns ingen fast uppsättning dofter: typen är ett steglöst tal mellan −1 och 1, och vad den betyder bestäms av vikterna.
+Varje ruta lagrar mängden doft och typens snitt, så dofter som möts på samma plats blandas.
 Att plocka upp mat, lämna den i boet och äta där sker automatiskt när myran är på rätt plats.
 
 ## Världen

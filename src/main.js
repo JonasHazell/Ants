@@ -138,14 +138,8 @@ slider('spread', fmtSpread, saved.spread);
 $('seed').value = saved.seed ?? newSeed();
 $('restart').onclick = $('ex-restart').onclick = restart;
 
-['A', 'B', 'C'].forEach((name, i) => {
-  const l = document.createElement('label');
-  l.style.setProperty('--c', SCENT_COLORS[i]);
-  const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, id: `scent${name}` });
-  box.onchange = () => view.scentOn.setComponent(i, box.checked ? 1 : 0);
-  l.append(box, document.createElement('i'), `Doft ${name}${i === 2 ? ', flyktig' : ''}`);
-  $('scents').append(l);
-});
+$('scale').style.background = `linear-gradient(90deg, ${SCENT_COLORS.join(', ')})`;
+$('show-scent').onchange = (e) => { view.scentU.uOn.value = e.target.checked ? 1 : 0; };
 for (const r of document.getElementsByName('speed')) r.onchange = () => { speed = +r.value; };
 for (const r of document.getElementsByName('tool')) r.onchange = () => { tool = r.value; };
 $('follow').onchange = (e) => {

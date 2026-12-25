@@ -40,11 +40,23 @@ test('en hjärna med bara nollor krymper av svält', () => {
   assert.ok(w.ants.length < 30, `kvar ${w.ants.length}`);
 });
 
-test('doft sprids till grannrutor och avtar', () => {
+test('doft sprids till grannrutor, avtar och behåller sin typ', () => {
   const w = new World(handmadeWeights(), { seed: 1, ants: 0 });
-  w._emit(0, 10.5, 10.5, 5);
+  w.emit(10.5, 10.5, 5, -0.37);
   run(w, 5);
-  const mid = w.fieldAt(0, 10.5, 10.5);
-  assert.ok(mid > 0 && mid < 5);
-  assert.ok(w.fieldAt(0, 11.5, 10.5) > 0);
+  const mid = w.scentAt(10.5, 10.5);
+  assert.ok(mid.amount > 0 && mid.amount < 5);
+  assert.ok(Math.abs(mid.type + 0.37) < 0.001);
+  const near = w.scentAt(12, 10.5);
+  assert.ok(near.amount > 0 && Math.abs(near.type + 0.37) < 0.001);
+});
+
+test('olika dofttyper på samma plats blandas efter mängd', () => {
+  const w = new World(handmadeWeights(), { seed: 1, ants: 0 });
+  w.emit(0, 0, 3, 1);
+  w.emit(0, 0, 1, -1);
+  assert.equal(w.scentAt(0, 0).type, 0.5);
+  w.emit(0, 0, 100, -1);
+  const full = w.scentAt(0, 0);
+  assert.ok(full.amount <= 6 && full.type >= -1 && full.type < -0.9);
 });
