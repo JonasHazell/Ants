@@ -1,5 +1,5 @@
-import { World, DT, WORLD_R } from './sim.js';
-import { View, SCENT_COLORS } from './render.js';
+import { World, DT, DAY, WORLD_R, FOODS } from './sim.js';
+import { View, SCENT_COLORS, FOOD } from './render.js';
 import { BrainUI } from './ui-brain.js';
 import { makeRng, randomWeights, mutateWeights, serialize, parseWeights } from './brain.js';
 import { TRAINED } from './trained.js';
@@ -16,13 +16,14 @@ if (saved.v !== 2) {
   const old = { persistence: '1', maxEnemies: '3', piles: '7', maxAnts: '160' };
   for (const id in old) if (saved[id] === old[id]) delete saved[id];
 }
-const SLIDERS = { persistence: (v) => `${v}×`, maxEnemies: String, piles: String, maxAnts: String };
+const SLIDERS = { persistence: (v) => `${v}×`, maxEnemies: String, piles: String, poison: String, maxAnts: String };
 const fmtSpread = (v) => v.toFixed(1);
 let weights = Float32Array.from(TRAINED);
 let brainName = 'Tränad hjärna';
+let oldBrain = false;
 try {
   if (saved.weights && saved.name !== brainName) { weights = parseWeights(saved.weights); brainName = saved.name ?? 'Egen hjärna'; }
-} catch { /* gammalt format: behåll den tränade */ }
+} catch { oldBrain = true; } // sparad med ett annat antal vikter
 
 let saveTimer;
 function save() {
@@ -138,6 +139,22 @@ slider('spread', fmtSpread, saved.spread);
 $('seed').value = saved.seed ?? newSeed();
 $('restart').onclick = $('ex-restart').onclick = restart;
 
+const EFFECT = {
+  snabb: 'dödar den som tar en bit',
+  bete: 'luktar svagt, förgiftar förrådet',
+  'ångor': 'skadar alla i närheten',
+};
+FOODS.forEach((f, i) => {
+  const li = document.createElement('li');
+  const dot = document.createElement('i');
+  dot.style.setProperty('--c', FOOD[i].color);
+  const text = document.createElement('div');
+  const note = document.createElement('span');
+  note.textContent = f.poison ? EFFECT[f.poison] : `värde ${String(f.value).replace('.', ',')}`;
+  text.append(`${f.name}, `, note);
+  li.append(dot, text);
+  $('foods').append(li);
+});
 $('scale').style.background = `linear-gradient(90deg, ${SCENT_COLORS.join(', ')})`;
 $('show-scent').onchange = (e) => { view.scentU.uOn.value = e.target.checked ? 1 : 0; };
 for (const r of document.getElementsByName('speed')) r.onchange = () => { speed = +r.value; };
@@ -178,6 +195,7 @@ $('view').addEventListener('pointerup', (e) => {
     }
   } else if (Math.hypot(x, z) < WORLD_R - 1) {
     if (tool === 'food') world.addFood(x, z);
+    else if (tool === 'poison') world.addFood(x, z, 80, 4 + Math.floor(Math.random() * 3));
     else if (world.enemies.length < 40) world.addEnemy(x, z);
   }
 });
@@ -190,12 +208,16 @@ function showStats() {
   $('s-store').textContent = Math.floor(world.store);
   $('s-delivered').textContent = s.delivered;
   $('s-kills').textContent = s.kills;
-  $('s-dead').textContent = s.eaten + s.starved;
-  $('s-time').textContent = clock(world.time);
+  $('s-brood').textContent = world.brood.length;
+  $('s-dead').textContent = s.eaten + s.starved + s.poisoned + s.aged;
+  $('s-poisoned').textContent = s.poisoned;
+  const hours = world.dayPhase * 24;
+  $('s-day').textContent = `Dag ${Math.floor(world.time / DAY + 0.33) + 1}`;
+  $('s-time').textContent = `${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 6) * 10).padStart(2, '0')}`;
   brainUI.showActivity(selected);
   if (!world.ants.length && $('extinct').hidden) {
     $('extinct').querySelector('p').textContent =
-      `Den levde i ${clock(world.time)} och hämtade ${s.delivered} bitar mat. ${s.starved} myror svalt och ${s.eaten} blev uppätna.`;
+      `Den levde i ${clock(world.time)} och hämtade ${s.delivered} bitar mat. ${s.starved} myror svalt, ${s.eaten} blev uppätna, ${s.poisoned} förgiftades och ${s.aged} dog av ålder.`;
     $('extinct').hidden = false;
   }
 }
@@ -222,6 +244,7 @@ new ResizeObserver(() => document.body.style.setProperty('--foot', `${foot.offse
 
 restart();
 setBrain(weights, brainName, { fresh: false, remember: false });
+if (oldBrain) $('brain-name').textContent += ' Din sparade hjärna passar inte längre, nätverket har byggts om.';
 requestAnimationFrame(loop);
 // För felsökning i konsolen.
 globalThis.ants = { get world() { return world; }, view };

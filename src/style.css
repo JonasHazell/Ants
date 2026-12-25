@@ -47,7 +47,11 @@ summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 #scale { height: 12px; border-radius: 6px; }
 #scale-ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); margin-top: 3px; }
 
-#net { width: 100%; height: 356px; display: block; }
+#foods { list-style: none; margin: 0; padding: 0; font-size: 14px; display: grid; gap: 5px; }
+#foods li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; align-items: baseline; }
+#foods i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+#foods span { color: var(--dim); }
+#net { width: 100%; height: 456px; display: block; }
 #net text { font-size: 13px; fill: var(--ink); }
 #net .node { cursor: pointer; outline: none; }
 #net .node circle { stroke: #8b7362; stroke-width: 1.5; }

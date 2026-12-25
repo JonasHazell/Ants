@@ -14,25 +14,32 @@ Inget byggsteg och inga paket att installera. Three.js ligger i `vendor/`. Filer
 
 ## Hjärnan
 
-10 indata → 8 dolda noder → 5 utdata, med tanh, totalt 133 vikter (`src/brain.js`).
+20 indata → 10 dolda noder → 8 utdata, med tanh, totalt 298 vikter (`src/brain.js`).
 
 | Myran känner | Myran styr |
 | --- | --- |
-| Doft: styrka och sida (höger +, vänster −) | Sväng |
-| Dofttyp: snittet vid antennerna, och åt vilken sida typen drar mot 1 | Fart |
-| Åt vilken sida närmaste mat ligger | Släpp doft (över 0) |
-| Hur nära närmaste fiende är | Vilken typ doften har, −1 till 1 |
-| Om den bär mat, var boet ligger, energi | Anfall (över 0) |
+| Doft: styrka, sida (höger +, vänster −), typ och åt vilken sida typen drar mot 1 | Sväng |
+| Närmaste mat: sida och giftlukt | Fart |
+| Närmaste fiende: närhet | Släpp doft (över 0), och vilken typ (−1 till 1) |
+| Möte: 0,5 om den rör en myra, 1 om den myran bär mat | Anfall (över 0) |
+| Om den bär mat, och hur bra maten är | Ta mat (över 0) |
+| Boet: sida och framåt, enligt myrans egen osäkra uppfattning | Två minnesvärden |
+| Om ynglet behöver vård (bara i boet), dagsljus | |
+| Energi, hälsa, ålder, medfödd läggning, två minnesvärden | |
 
-Det finns ingen fast uppsättning dofter: typen är ett steglöst tal mellan −1 och 1, och vad den betyder bestäms av vikterna.
-Varje ruta lagrar mängden doft och typens snitt, så dofter som möts på samma plats blandas.
-Att plocka upp mat, lämna den i boet och äta där sker automatiskt när myran är på rätt plats.
+Vad dofttyperna betyder bestäms av vikterna. Dofter som möts på samma plats blandas. Att lämna mat och äta i boet sker automatiskt.
 
 ## Världen
 
-- Världen är 260 enheter tvärs över och maten ligger glest, minst 32 enheter från boet. En myra ser mat på bara 6 enheters håll, så den måste leta eller följa ett doftspår. "Hela världen" visar letandet uppifrån (djuren ritas då större).
-- Mat i förrådet blir nya myror. Myror som inte äter i boet svälter.
-- Spindlar jagar myror och stjäl ur förrådet. De har 45 i hälsa, så det krävs flera myror för att fälla dem. En fälld spindel blir mat.
+- **Storlek:** 260 enheter tvärs över. Maten ligger minst 32 enheter från boet och syns på bara 6 enheters håll. "Hela världen" visar letandet uppifrån (djuren ritas då större).
+- **Hemsinne:** myran räknar ut var boet ligger från hur den gått. Felet växer med sträckan och nollställs inom 11 enheter från boet.
+- **Doft:** typ −1 har cirka 7 sekunders halveringstid, typ 1 cirka 60. Värme skyndar på.
+- **Mat:** frön (värde 0,5), blåbär (1), byte (1,4) och socker (1,8).
+- **Gift:** flugsvamp dödar den som tar en bit. Giftbete luktar svagt och förgiftar förrådet, så att både myror och larver kan dö. Giftsav skadar alla i närheten.
+- **Livscykel:** drottningen lägger ägg när det finns mat. Larver kräver mat, och växer fort bara om myror i boet sköter dem. Myror dör av ålder efter 5–8 minuter.
+- **Kontakt:** myror tar plats, känner på varandra och matar hungriga kamrater.
+- **Dygn:** 3 minuter. Kyla gör myrorna långsamma, och spindlarna är mest aktiva på natten.
+- **Spindlar** jagar myror och stjäl ur förrådet. De har 45 i hälsa, så det krävs flera myror för att fälla dem. En fälld spindel blir mat.
 - Doftpartiklarna ritas direkt ur samma doftfält som myrorna luktar på.
 
 ## Träna om standardhjärnan

@@ -7,11 +7,21 @@ export const INPUTS = [
   { id: 'type', name: 'Dofttyp' },
   { id: 'typeDir', name: 'Dofttyp, sida' },
   { id: 'foodDir', name: 'Mat, sida' },
+  { id: 'poison', name: 'Mat, giftlukt' },
   { id: 'enemyNear', name: 'Fiende, närhet' },
+  { id: 'meet', name: 'Möter myra' },
   { id: 'carry', name: 'Bär mat' },
+  { id: 'quality', name: 'Matens kvalitet' },
   { id: 'homeDir', name: 'Boet, sida' },
   { id: 'homeFwd', name: 'Boet, framåt' },
+  { id: 'brood', name: 'Yngel behöver vård' },
   { id: 'energy', name: 'Energi' },
+  { id: 'health', name: 'Hälsa' },
+  { id: 'age', name: 'Ålder' },
+  { id: 'nature', name: 'Läggning' },
+  { id: 'light', name: 'Dagsljus' },
+  { id: 'mem1', name: 'Minne 1' },
+  { id: 'mem2', name: 'Minne 2' },
 ];
 export const OUTPUTS = [
   { id: 'turn', name: 'Sväng' },
@@ -19,9 +29,14 @@ export const OUTPUTS = [
   { id: 'emit', name: 'Släpp doft' },
   { id: 'emitType', name: 'Välj dofttyp' },
   { id: 'attack', name: 'Anfall' },
+  { id: 'grab', name: 'Ta mat' },
+  { id: 'mem1', name: 'Minne 1' },
+  { id: 'mem2', name: 'Minne 2' },
 ];
+export const IN = Object.fromEntries(INPUTS.map((d, i) => [d.id, i]));
+export const OUT = Object.fromEntries(OUTPUTS.map((d, i) => [d.id, i]));
 export const N_IN = INPUTS.length;
-export const N_HID = 8;
+export const N_HID = 10;
 export const N_OUT = OUTPUTS.length;
 export const N_WEIGHTS = N_HID * (N_IN + 1) + N_OUT * (N_HID + 1);
 export const W_MAX = 8; // vikter hålls inom ±W_MAX
@@ -86,23 +101,24 @@ export function parseWeights(text) {
 /** Handgjord utgångspunkt som tools/train.js tränar vidare från. */
 export function handmadeWeights() {
   const w = new Float32Array(N_WEIGHTS);
-  const inp = Object.fromEntries(INPUTS.map((d, i) => [d.id, i]));
-  const out = Object.fromEntries(OUTPUTS.map((d, i) => [d.id, i]));
   const hid = (h, spec) => {
-    for (const [k, v] of Object.entries(spec)) w[hiddenIndex(h, k === 'bias' ? N_IN : inp[k])] = v;
+    for (const [k, v] of Object.entries(spec)) w[hiddenIndex(h, k === 'bias' ? N_IN : IN[k])] = v;
   };
   const o = (id, spec) => {
-    for (const [k, v] of Object.entries(spec)) w[outputIndex(out[id], k === 'bias' ? N_HID : +k)] = v;
+    for (const [k, v] of Object.entries(spec)) w[outputIndex(OUT[id], k === 'bias' ? N_HID : +k)] = v;
   };
   hid(0, { homeDir: 2, carry: 4, bias: -4 }); // styr hem med mat
   hid(1, { foodDir: 2.5, scentDir: 0.6, typeDir: 0.6, homeDir: -0.3, carry: -5 }); // leta
   hid(2, { carry: 4, bias: -2 }); // bär jag mat?
   hid(3, { enemyNear: 6, bias: -1 }); // ser jag en fiende?
   hid(4, { homeDir: 2, energy: -12, bias: 3 }); // styr hem när jag är hungrig
-  o('turn', { 0: 2, 1: 2, 4: 2, bias: 4 });
+  hid(8, { poison: 7, bias: -2 }); // luktar maten gift?
+  hid(9, { foodDir: -4, poison: 5, bias: -5 }); // sväng bort från giftet
+  o('turn', { 0: 2, 1: 2, 4: 2, 9: 2, bias: 6 });
   o('speed', { bias: 1.5 });
-  o('emit', { 2: 1.5, bias: -0.2 });
-  o('emitType', { 2: 2 }); // med mat: typ nära 1, utan: nära -1
+  o('emit', { 2: 1.5, 8: 1.5, bias: 0.8 });
+  o('emitType', { 2: 1.5, 8: -3 }); // mat: typ nära 1, gift: nära -1
   o('attack', { 3: 2 });
+  o('grab', { 8: -2, bias: 0.5 });
   return w;
 }

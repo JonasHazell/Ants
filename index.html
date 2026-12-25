@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Myrkolonin</title>
-<meta name="claude:search" content="3D-simulering av en myrkoloni på en skogsmark i kvällsljus. Alla myror delar ett litet neuralt nätverk vars vikter man kan slumpa, ändra eller klistra in. Myrorna hämtar mat, slåss mot spindlar och kommunicerar med doft av steglöst varierande typ som syns som lysande partiklar. Ant colony simulator, artificial life.">
+<meta name="claude:search" content="3D-simulering av en myrkoloni på en skogsmark i kvällsljus. Alla myror delar ett litet neuralt nätverk vars vikter man kan slumpa, ändra eller klistra in. Myrorna hämtar mat, undviker gift, föder upp yngel, slåss mot spindlar och kommunicerar med doft av steglöst varierande typ som syns som lysande partiklar. Ant colony simulator, artificial life.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap">
 <link rel="stylesheet" href="src/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
@@ -16,11 +16,13 @@
   <h1>Myrkolonin</h1>
   <dl id="stats">
     <div><dt>Myror</dt><dd id="s-ants">0</dd></div>
+    <div><dt>Yngel</dt><dd id="s-brood">0</dd></div>
     <div><dt>Matförråd</dt><dd id="s-store">0</dd></div>
     <div><dt>Hämtat</dt><dd id="s-delivered">0</dd></div>
     <div><dt>Fällda fiender</dt><dd id="s-kills">0</dd></div>
     <div><dt>Döda myror</dt><dd id="s-dead">0</dd></div>
-    <div><dt>Tid</dt><dd id="s-time">0:00</dd></div>
+    <div><dt>Förgiftade</dt><dd id="s-poisoned">0</dd></div>
+    <div><dt id="s-day">Dag 1</dt><dd id="s-time">08:00</dd></div>
   </dl>
 </header>
 
@@ -34,13 +36,16 @@
   <label class="check"><input type="checkbox" id="show-scent" checked>Visa doftpartiklar</label>
   <div>
     <div id="scale"></div>
-    <div id="scale-ends"><span>typ −1</span><span>0</span><span>typ 1</span></div>
+    <div id="scale-ends"><span>−1, flyktig</span><span>1, långlivad</span></div>
   </div>
   <label class="range">Doftens livslängd <output></output><input type="range" id="persistence" min="0.25" max="3" step="0.25" value="1"></label>
   <h2>Miljö</h2>
   <label class="range">Högst antal fiender <output></output><input type="range" id="maxEnemies" min="0" max="20" step="1" value="5"></label>
   <label class="range">Mathögar <output></output><input type="range" id="piles" min="0" max="20" step="1" value="6"></label>
+  <label class="range">Giftiga högar <output></output><input type="range" id="poison" min="0" max="15" step="1" value="4"></label>
   <label class="range">Högst antal myror <output></output><input type="range" id="maxAnts" min="20" max="400" step="20" value="160"></label>
+  <h2>Mat och gift</h2>
+  <ul id="foods"></ul>
   <button id="restart">Starta om kolonin</button>
 </section>
 
@@ -80,6 +85,7 @@
   <fieldset id="tools"><legend>Klick på marken</legend>
     <label><input type="radio" name="tool" value="select" checked><span>Välj myra</span></label>
     <label><input type="radio" name="tool" value="food"><span>Lägg mat</span></label>
+    <label><input type="radio" name="tool" value="poison"><span>Lägg gift</span></label>
     <label><input type="radio" name="tool" value="enemy"><span>Släpp fiende</span></label>
   </fieldset>
   <label class="follow"><input type="checkbox" id="overview"><span>Hela världen</span></label>

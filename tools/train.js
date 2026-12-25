@@ -9,18 +9,19 @@ import { TRAINED } from '../src/trained.js';
 import { N_WEIGHTS, handmadeWeights, makeRng, mutateWeights, serialize } from '../src/brain.js';
 
 export function evaluate(weights, seeds, seconds) {
-  const sum = { fitness: 0, delivered: 0, kills: 0, ants: 0, starved: 0, eaten: 0 };
+  const sum = {};
   for (const seed of seeds) {
     const w = new World(weights, { seed });
     for (let t = 0; t < seconds / DT && w.ants.length; t++) w.step();
-    sum.delivered += w.stats.delivered;
-    sum.kills += w.stats.kills;
-    sum.starved += w.stats.starved;
-    sum.eaten += w.stats.eaten;
-    sum.ants += w.ants.length;
-    sum.fitness += w.stats.delivered + 12 * w.stats.kills + 2 * w.ants.length - w.stats.eaten;
+    const s = w.stats;
+    const r = {
+      fitness: s.income + 3 * w.ants.length + 2 * s.born + 8 * s.kills - s.eaten - 2 * s.poisoned - 0.5 * s.starved,
+      income: s.income, ants: w.ants.length, born: s.born, kills: s.kills,
+      poisoned: s.poisoned, eaten: s.eaten, starved: s.starved, aged: s.aged,
+    };
+    for (const k in r) sum[k] = (sum[k] ?? 0) + r[k] / seeds.length;
   }
-  for (const k in sum) sum[k] = +(sum[k] / seeds.length).toFixed(1);
+  for (const k in sum) sum[k] = +sum[k].toFixed(1);
   return sum;
 }
 
@@ -29,7 +30,7 @@ if (!isMainThread) {
     parentPort.postMessage({ i, r: evaluate(w, seeds, seconds) }));
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gens = +(process.argv[2] ?? 26);
-  const seconds = +(process.argv[3] ?? 240);
+  const seconds = +(process.argv[3] ?? 270);
   const POP = 32;
   const ELITE = 6;
   const rng = makeRng(2024);

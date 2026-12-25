@@ -8,7 +8,7 @@ const el = (tag, attrs, parent) => {
   parent?.append(e);
   return e;
 };
-const W = 352, H = 356;
+const W = 352, H = 456;
 const POS = [255, 183, 102], NEG = [169, 155, 245], OFF = [38, 27, 20];
 const fill = (v) => {
   const t = Math.min(1, Math.abs(v));
@@ -27,8 +27,8 @@ export class BrainUI {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const y = (i, n, pad) => pad + (i * (H - 2 * pad)) / (n - 1);
     const pos = {
-      in: INPUTS.map((_, i) => [122, y(i, N_IN, 11)]),
-      hid: Array.from({ length: N_HID }, (_, i) => [188, y(i, N_HID, 40)]),
+      in: INPUTS.map((_, i) => [138, y(i, N_IN, 11)]),
+      hid: Array.from({ length: N_HID }, (_, i) => [196, y(i, N_HID, 40)]),
       out: OUTPUTS.map((_, i) => [254, y(i, N_OUT, 62)]),
     };
     const wires = el('g', { fill: 'none' }, svg);
@@ -42,7 +42,7 @@ export class BrainUI {
     const node = (layer, i, p, label) => {
       const g = el('g', { class: 'node', tabindex: 0, role: 'button', 'aria-label': label }, svg);
       const x0 = layer === 'in' ? 0 : p[0] - 12;
-      el('rect', { x: x0, y: p[1] - 11, width: layer === 'hid' ? 24 : layer === 'in' ? 134 : W - x0, height: 22, fill: 'transparent' }, g);
+      el('rect', { x: x0, y: p[1] - 11, width: layer === 'hid' ? 24 : layer === 'in' ? 150 : W - x0, height: 22, fill: 'transparent' }, g);
       const c = el('circle', { cx: p[0], cy: p[1], r: layer === 'in' ? 6 : 9 }, g);
       if (layer !== 'hid') {
         el('text', { x: p[0] + (layer === 'in' ? -12 : 15), y: p[1] + 4.5, 'text-anchor': layer === 'in' ? 'end' : 'start' }, g).textContent = label;

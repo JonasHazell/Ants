@@ -1,20 +1,25 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
-import { GRID, CELL, HALF, WORLD_R, NEST_R } from './sim.js';
+import { GRID, CELL, HALF, WORLD_R, NEST_R, FOODS, FUME_R } from './sim.js';
 import { makeRng } from './brain.js';
 import { antGeometry, spiderGeometry, walkerMesh } from './models.js';
 
 export const SCENT_COLORS = ['#4aa8ff', '#ff5aa5', '#c6ee48']; // dofttyp -1, 0 och 1
 const HOME_CAM = [-27, 40, 54];
 const MAX_ANTS = 420;
+const MAX_CORPSES = 80;
 const MAX_ENEMIES = 40;
 const CRUMBS = 46; // synliga matbitar per hög
 const MAX_CRUMBS = CRUMBS * 40;
-const FOOD = [
+// Utseende för matsorterna i sim.js, i samma ordning.
+export const FOOD = [
   { color: '#6b2f7d', s: [0.42, 0.42, 0.42] }, // blåbär
   { color: '#e3a53a', s: [0.5, 0.26, 0.3] }, // frön
   { color: '#f1ebdf', s: [0.36, 0.32, 0.36] }, // socker
   { color: '#7a6a80', s: [0.42, 0.28, 0.3] }, // fälld fiende
+  { color: '#e0301e', s: [0.5, 0.3, 0.5] }, // flugsvamp
+  { color: '#2fc4b2', s: [0.4, 0.4, 0.4] }, // giftbete
+  { color: '#8fce1c', s: [0.52, 0.24, 0.52] }, // giftsav
 ];
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -62,7 +67,9 @@ export class View {
   }
 
   _light() {
-    this.scene.add(new THREE.HemisphereLight('#a9b9cf', '#4a3626', 1.25));
+    this.hemi = new THREE.HemisphereLight('#a9b9cf', '#4a3626', 1.25);
+    this.scene.add(this.hemi);
+    this.sunDir = new THREE.Vector3();
     const sun = this.sun = new THREE.DirectionalLight('#ffc58a', 3.1);
     sun.position.set(-55, 48, -30);
     sun.castShadow = true;
@@ -72,14 +79,15 @@ export class View {
     sun.shadow.normalBias = 0.05;
     sun.shadow.bias = -0.0005;
     this.scene.add(sun, sun.target);
+    this.skyU = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() } };
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(900, 24, 12),
       new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, fog: false,
+        uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
         vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `varying vec3 p; void main(){
+        fragmentShader: `varying vec3 p; uniform vec3 low, high; void main(){
           float h = clamp(p.y * 1.6, 0.0, 1.0);
-          vec3 c = mix(vec3(0.69, 0.54, 0.45), vec3(0.24, 0.31, 0.42), pow(h, 0.6));
+          vec3 c = mix(low, high, pow(h, 0.6));
           gl_FragColor = vec4(c, 1.0); }`,
       }),
     );
@@ -209,7 +217,7 @@ export class View {
   }
 
   _creatures() {
-    this.ants = walkerMesh(antGeometry(), MAX_ANTS, 0.22);
+    this.ants = walkerMesh(antGeometry(), MAX_ANTS + MAX_CORPSES, 0.22);
     this.enemies = walkerMesh(spiderGeometry(), MAX_ENEMIES, 0.3);
     const dyn = (geo, mat, n) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -227,6 +235,16 @@ export class View {
     this.bars = dyn(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, fog: false }), MAX_ENEMIES * 2);
     this.bars.renderOrder = 5;
     this.scene.add(this.ants, this.enemies);
+    // Yngel, drottning och fläckarna under giftiga högar
+    this.brood = dyn(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ roughness: 0.45 }), 80);
+    this.brood.castShadow = true;
+    const stainMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    this.stains = dyn(new THREE.RingGeometry(0.05, 1, 40, 5).rotateX(-Math.PI / 2), stainMat, 60);
+    this.queen = new THREE.Mesh(antGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 }));
+    this.queen.scale.setScalar(2.1);
+    this.queen.position.set(0.2, groundHeight(0, 0) + 0.3, 0);
+    this.queen.castShadow = true;
+    this.scene.add(this.queen);
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.35, 1.55, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: '#fff4dc', transparent: true, opacity: 0.9, depthTest: false }));
     this.marker.renderOrder = 4;
@@ -330,13 +348,33 @@ export class View {
     this.scentU.uScale.value = this.renderer.domElement.height / Math.tan((this.camera.fov * Math.PI) / 360) / 2;
   }
 
+  /** Solens gång, månljus om natten, och himlens färger. */
+  _daylight(w) {
+    const { light } = w;
+    const { c } = this;
+    const dusk = 1 - Math.abs(light - 0.5) * 2; // 1 i gryning och skymning
+    const night = light < 0.02;
+    // Solen går från öster till väster; på natten står månen stilla.
+    const day = Math.max(0, Math.min(1, (w.dayPhase - 0.2) / 0.6));
+    const az = night ? 2.6 : Math.PI * (0.15 + day * 1.1);
+    const up = night ? 0.85 : 0.3 + 0.65 * light;
+    this.sunDir.set(Math.cos(az), up, -Math.sin(az)).normalize();
+    this.sun.color.set('#8fb2ff').lerp(c.set('#ff9a52'), Math.min(1, light * 4)).lerp(c.set('#fff0d8'), light * light);
+    this.sun.intensity = night ? 2.2 : 1.8 + 1.7 * light + (light < 0.1 ? 0.4 * (1 - light * 10) : 0);
+    this.hemi.intensity = 1.9 - 0.4 * light;
+    this.hemi.color.set('#6f8fd6').lerp(c.set('#c4d2e2'), light);
+    this.skyU.low.value.set('#1b2440').lerp(c.set('#b9c9cf'), light).lerp(c.set('#d98a5c'), dusk * 0.8);
+    this.skyU.high.value.set('#0b1024').lerp(c.set('#5f8fc4'), light).lerp(c.set('#5a4a6e'), dusk * 0.5);
+    this.scene.fog.color.copy(this.skyU.low.value);
+  }
+
   /** Skuggorna täcker området man tittar på, inte hela världen. */
   _aimSun() {
     const t = this.controls.target;
     const half = this.camera.position.distanceTo(t) > 110 ? 145 : 65;
     const x = half > 100 ? 0 : Math.round(t.x / 8) * 8, z = half > 100 ? 0 : Math.round(t.z / 8) * 8;
     this.sun.target.position.set(x, 0, z);
-    this.sun.position.set(x - 137, 120, z - 75);
+    this.sun.position.copy(this.sunDir).multiplyScalar(195).add(this.sun.target.position);
     const c = this.sun.shadow.camera;
     if (c.right !== half) {
       c.left = c.bottom = -half;
@@ -400,7 +438,14 @@ export class View {
       this._glide(a, k);
       this._place(this.ants, i, a, 0.6, big);
       walk.array[i] = a.walked * 5;
-      this.ants.setColorAt(i, a.biting ? c.setRGB(2.4, 1.1, 0.9) : c.setScalar(0.55 + 0.45 * a.health));
+      if (a.biting) c.setRGB(2.4, 1.1, 0.9);
+      else {
+        // Nykläckta är ljusa, gamla mörka, förgiftade gröna.
+        const old = a.age / a.life, pale = Math.max(0, 1 - old * 6);
+        c.setRGB(1.05 + pale * 1.1, 1.05 + pale * 1.6, 1.05 + pale * 1.3).multiplyScalar(1 - old * 0.45);
+        if (a.poisoned && a.health < 1) c.setRGB(0.5, 2.1, 0.5);
+      }
+      this.ants.setColorAt(i, c);
       if (a.carry) {
         const f = FOOD[a.kind];
         v.set(1.05, 0.5, 0).applyMatrix4(o.matrix);
@@ -411,7 +456,20 @@ export class View {
         this.carried.setColorAt(nc++, c.set(f.color));
       }
     }
-    this.ants.count = na;
+    // Döda myror ligger kvar en stund, på rygg.
+    let nd = 0;
+    for (const d of w.corpses) {
+      if (nd === MAX_CORPSES) break;
+      const fade = Math.min(1, d.left / 4);
+      o.position.set(d.x, groundHeight(d.x, d.z) + 0.55 * big * fade, d.z);
+      o.rotation.set(Math.PI, d.dir, 0);
+      o.scale.setScalar(big * fade);
+      o.updateMatrix();
+      walk.array[na + nd] = 0;
+      this.ants.setMatrixAt(na + nd, o.matrix);
+      this.ants.setColorAt(na + nd++, d.cause === 'poisoned' ? c.setRGB(0.4, 1.3, 0.4) : c.setScalar(0.4));
+    }
+    this.ants.count = na + nd;
     this.carried.count = nc;
     walk.needsUpdate = true;
 
@@ -458,7 +516,36 @@ export class View {
       }
     }
     this.crumbs.count = n;
-    for (const m of [this.ants, this.carried, this.enemies, this.crumbs, this.bars]) {
+
+    let ns = 0;
+    for (const p of w.piles) {
+      const f = FOODS[p.kind];
+      if (!f.poison || ns === 60) continue;
+      const r = p.r + (f.poison === 'ångor' ? FUME_R : 1.1);
+      o.position.set(p.x, groundHeight(p.x, p.z) + 0.22, p.z);
+      o.rotation.set(0, 0, 0);
+      o.scale.set(r, 1, r);
+      o.updateMatrix();
+      this.stains.setMatrixAt(ns, o.matrix);
+      this.stains.setColorAt(ns++, c.set(FOOD[p.kind].color));
+    }
+    this.stains.count = ns;
+
+    let nq = 0;
+    for (const b of w.brood) {
+      if (nq === 80) break;
+      const g = Math.min(1, Math.max(0, (b.age - 12) / 24)); // ägg till fullvuxen larv
+      const pupa = b.age > 36;
+      const s = 0.16 + 0.2 * g;
+      o.position.set(b.x, groundHeight(b.x, b.z) + s * 0.8, b.z);
+      o.rotation.set(0, b.id * 2.4, 0);
+      o.scale.set(s * 1.6, s, s);
+      o.updateMatrix();
+      this.brood.setMatrixAt(nq, o.matrix);
+      this.brood.setColorAt(nq++, c.set(pupa ? '#d9b98a' : '#f7f1e4'));
+    }
+    this.brood.count = nq;
+    for (const m of [this.ants, this.carried, this.enemies, this.crumbs, this.bars, this.stains, this.brood]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
@@ -489,6 +576,7 @@ export class View {
     const dist = this.camera.position.distanceTo(this.controls.target);
     this.scene.fog.near = 90 + dist;
     this.scene.fog.far = 330 + dist;
+    this._daylight(w);
     this._aimSun();
     this.renderer.render(this.scene, this.camera);
   }

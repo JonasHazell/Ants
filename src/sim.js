@@ -1,5 +1,5 @@
 // Simuleringen, helt fristående från renderingen. Världen är en cirkelrund skiva runt boet i (0, 0).
-import { N_IN, N_HID, N_OUT, forward, makeRng } from './brain.js';
+import { IN, OUT, N_IN, N_HID, N_OUT, forward, makeRng, gauss } from './brain.js';
 
 export const WORLD_R = 130;
 export const NEST_R = 3.6;
@@ -7,23 +7,48 @@ export const GRID = 176; // doftfältets rutor per sida
 export const CELL = 1.5;
 export const HALF = (GRID * CELL) / 2;
 export const DT = 1 / 30;
+export const DAY = 180; // sekunder per dygn
+export const FUME_R = 4; // hur långt giftångor når utanför högen
+
+/**
+ * Matsorter. value: hur mycket förrådet växer per bit. smell: hur tydligt myran känner att maten är giftig.
+ * poison: 'snabb' dödar den som tar en bit, 'bete' förgiftar förrådet, 'ångor' skadar alla i närheten.
+ */
+export const FOODS = [
+  { name: 'Blåbär', value: 1, smell: 0 },
+  { name: 'Frön', value: 0.5, smell: 0 },
+  { name: 'Socker', value: 1.8, smell: 0 },
+  { name: 'Byte', value: 1.4, smell: 0 },
+  { name: 'Flugsvamp', value: 0.5, smell: 1, poison: 'snabb' },
+  { name: 'Giftbete', value: 1.8, smell: 0.35, poison: 'bete' },
+  { name: 'Giftsav', value: 1, smell: 0.8, poison: 'ångor' },
+];
 
 const ANT_SPEED = 5;
 const TURN_RATE = 5;
 const FOOD_SIGHT = 6;
 const ENEMY_SIGHT = 7;
+const NEST_SIGHT = 11; // så här nära känner myran igen boet på riktigt
 const ANTENNA = 1.6; // avstånd till doftproverna
+const TOUCH = 1; // avstånd där två myror känner på varandra
 const FIELD_EVERY = 3; // doftfältet uppdateras var tredje steg
 const FIELD_MAX = 6;
 // Maten ligger glest och långt bort: myrorna ser bara FOOD_SIGHT och måste leta.
 const PILE_MIN = 32;
 const PILE_MAX = WORLD_R - 10;
-const SPAWN_COST = 4;
 const ENEMY_HP = 45;
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-
+// Yngel: tid i varje stadium. Larver behöver mat och vård.
+const EGG = 12, LARVA = 24, PUPA = 14;
+export const HATCH = EGG + LARVA + PUPA;
+const LARVA_FOOD = 3;
+const LARVAE_PER_NURSE = 3;
+const MAX_BROOD = 45;
 const SCENT_DIFFUSE = 0.02;
-const SCENT_HALF_LIFE = 45;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/** Halveringstid i sekunder vid medeltemperatur: typ -1 är flyktig som ett larm, typ 1 sitter kvar som ett spår. */
+export const scentHalfLife = (type) => 20 * Math.exp(type * 1.1);
 
 export class Ant {
   constructor(id, x, z, dir) {
@@ -33,12 +58,23 @@ export class Ant {
     this.dir = dir; // framåt = (cos dir, sin dir)
     this.energy = 1;
     this.health = 1;
+    this.toxin = 0; // gift i kroppen: så mycket hälsa kommer att försvinna
+    this.poisoned = false; // senaste skadan kom av gift
     this.carry = false;
     this.kind = 0; // sorts mat den bär
     this.speed = 0;
     this.walked = 0;
     this.biting = false;
+    this.meet = 0;
     this.age = 0;
+    this.life = 400;
+    this.nature = 0; // medfödd läggning, -1 till 1
+    // Vägintegration: var myran tror att den är. Kompassen driver, så felet växer med sträckan.
+    this.guessX = x;
+    this.guessZ = z;
+    this.compass = 0;
+    this.mem1 = 0;
+    this.mem2 = 0;
     this.dead = false;
     this.input = new Float32Array(N_IN);
     this.hidden = new Float32Array(N_HID);
@@ -49,31 +85,54 @@ export class Ant {
 export class World {
   constructor(weights, opts = {}) {
     this.weights = weights;
-    this.opts = { ants: 60, maxAnts: 160, maxEnemies: 5, piles: 6, persistence: 1, ...opts };
+    this.opts = { ants: 60, maxAnts: 160, maxEnemies: 5, piles: 6, poison: 4, persistence: 1, ...opts };
     this.rng = makeRng(opts.seed ?? 1);
     this.scent = new Float32Array(GRID * GRID); // mängd doft
     this.scentSum = new Float32Array(GRID * GRID); // mängd gånger typ
     this._tmpM = new Float32Array(GRID * GRID);
     this._tmpS = new Float32Array(GRID * GRID);
+    this._keep = new Float32Array(65);
+    this._head = new Int32Array(GRID * GRID).fill(-1);
+    this._next = [];
     this.time = 0;
     this.tick = 0;
     this.nextId = 1;
     this.store = 80;
-    this.stats = { delivered: 0, kills: 0, born: 0, starved: 0, eaten: 0, stolen: 0 };
+    this.toxic = 0; // hur mycket av förrådet som är förgiftat
+    this.stats = {
+      delivered: 0, income: 0, kills: 0, born: 0, starved: 0, eaten: 0, stolen: 0, poisoned: 0, aged: 0, broodLost: 0,
+    };
     this.ants = [];
+    this.brood = [];
+    this.corpses = [];
     this.enemies = [];
     this.piles = [];
     this.rocks = [];
-    this.spawnTimer = 0;
+    this.care = 1;
+    this.layTimer = 0;
     this.enemyTimer = 25;
     this.pileTimer = 0;
+    this._daylight();
     for (let i = 0; i < 48; i++) {
       const r = 1 + this.rng() * 1.7;
       const p = this._freeSpot(12, WORLD_R - 4, r + 2);
       this.rocks.push({ ...p, r, spin: this.rng() * 6 });
     }
     for (let i = 0; i < this.opts.piles; i++) this._randomPile(PILE_MIN, i === 0 ? 50 : PILE_MAX);
-    for (let i = 0; i < this.opts.ants; i++) this._hatch();
+    for (let i = 0; i < this.opts.poison; i++) this._randomPile(PILE_MIN, i === 0 ? 60 : PILE_MAX, true);
+    for (let i = 0; i < this.opts.ants; i++) {
+      this._hatch();
+      const a = this.ants[i];
+      a.age = this.rng() * 0.6 * a.life;
+      a.energy = 0.75 + this.rng() * 0.25;
+    }
+    if (this.opts.ants) for (let i = 0; i < 10; i++) this._layEgg(this.rng() * HATCH);
+  }
+
+  _daylight() {
+    this.dayPhase = (this.time / DAY + 0.33) % 1; // 0 är midnatt, 0.5 är mitt på dagen
+    this.light = clamp(0.5 + 0.9 * Math.sin((this.dayPhase - 0.25) * Math.PI * 2), 0, 1);
+    this.temp = 0.5 + 0.5 * Math.sin((this.dayPhase - 0.33) * Math.PI * 2); // värmen släpar efter ljuset
   }
 
   _polar(min, max) {
@@ -95,13 +154,20 @@ export class World {
   _hatch() {
     const p = this._polar(0, NEST_R * 0.7);
     const a = new Ant(this.nextId++, p.x, p.z, this.rng() * Math.PI * 2);
-    a.energy = 0.75 + this.rng() * 0.25;
+    a.life = 300 + this.rng() * 180;
+    a.nature = this.rng() * 2 - 1;
     this.ants.push(a);
   }
 
-  _randomPile(min, max) {
+  _layEgg(age = 0) {
+    const p = this._polar(1.9, NEST_R - 0.3);
+    this.brood.push({ id: this.nextId++, x: p.x, z: p.z, age, dose: 0, hunger: 0, dead: false });
+  }
+
+  _randomPile(min, max, poison = false) {
     const p = this._freeSpot(min, max, 2.5);
-    this.addFood(p.x, p.z, 140 + Math.floor(this.rng() * 140));
+    if (poison) this.addFood(p.x, p.z, 60 + Math.floor(this.rng() * 40), 4 + Math.floor(this.rng() * 3));
+    else this.addFood(p.x, p.z, 140 + Math.floor(this.rng() * 140));
   }
 
   addFood(x, z, amount = 80, kind = Math.floor(this.rng() * 3)) {
@@ -152,18 +218,24 @@ export class World {
     this.scentSum[k] = (this.scentSum[k] + amount * type) * fit;
   }
 
-  /** Sprider och avdunstar doften. Mängd och typsumma följs åt, så typen bevaras när doften försvagas. */
+  /** Sprider och avdunstar doften. Farten beror på typen, och värme skyndar på. */
   _updateScent(dt) {
-    const keep = Math.pow(0.5, dt / (SCENT_HALF_LIFE * this.opts.persistence));
-    const side = SCENT_DIFFUSE * keep;
-    const mid = (1 - 4 * SCENT_DIFFUSE) * keep;
+    const keep = this._keep;
+    const heat = 0.6 + 0.8 * this.temp;
+    for (let i = 0; i <= 64; i++) {
+      keep[i] = Math.pow(0.5, (dt * heat) / (scentHalfLife(i / 32 - 1) * this.opts.persistence));
+    }
+    const side = SCENT_DIFFUSE;
+    const mid = 1 - 4 * SCENT_DIFFUSE;
     const m = this.scent, s = this.scentSum, m2 = this._tmpM, s2 = this._tmpS;
     for (let j = 1; j < GRID - 1; j++) {
       for (let k = j * GRID + 1, end = k + GRID - 2; k < end; k++) {
         const v = m[k] * mid + (m[k - 1] + m[k + 1] + m[k - GRID] + m[k + GRID]) * side;
         if (v < 0.002) { m2[k] = 0; s2[k] = 0; continue; }
-        m2[k] = v;
-        s2[k] = s[k] * mid + (s[k - 1] + s[k + 1] + s[k - GRID] + s[k + GRID]) * side;
+        const t = s[k] * mid + (s[k - 1] + s[k + 1] + s[k - GRID] + s[k + GRID]) * side;
+        const f = keep[clamp(Math.round((t / v + 1) * 32), 0, 64)];
+        m2[k] = v * f;
+        s2[k] = t * f;
       }
     }
     this.scent = m2; this.scentSum = s2; this._tmpM = m; this._tmpS = s;
@@ -182,6 +254,45 @@ export class World {
     return best && { o: best, d: Math.max(0, bd) };
   }
 
+  /** Myror som rör vid varandra känner av varandra, delar mat och tar plats. */
+  _contacts() {
+    const { ants, _head: head, _next: next } = this;
+    head.fill(-1);
+    for (let i = 0; i < ants.length; i++) {
+      const a = ants[i];
+      a.meet = 0;
+      const k = this._cell(a.x, a.z);
+      next[i] = head[k];
+      head[k] = i;
+    }
+    for (let i = 0; i < ants.length; i++) {
+      const a = ants[i];
+      const c = this._cell(a.x, a.z);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        for (let n = head[c + dj * GRID + di] ?? -1; n > i; n = next[n]) {
+          const b = ants[n];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const d = Math.hypot(dx, dz);
+          if (d > TOUCH) continue;
+          a.meet = Math.max(a.meet, b.carry ? 1 : 0.5);
+          b.meet = Math.max(b.meet, a.carry ? 1 : 0.5);
+          // Trofallaxi: den mätta matar den hungriga.
+          const gap = a.energy - b.energy;
+          if (Math.abs(gap) > 0.3) {
+            const give = clamp(gap * 0.05, -0.02, 0.02);
+            a.energy -= give;
+            b.energy += give;
+          }
+          if (d < 0.75 && Math.hypot(a.x, a.z) > NEST_R) {
+            const push = ((0.75 - d) * 0.25) / (d || 1);
+            a.x -= dx * push; a.z -= dz * push;
+            b.x += dx * push; b.z += dz * push;
+          }
+        }
+      }
+    }
+  }
+
   /** Fyller myrans indata. Sidvärden och sväng är positiva åt höger, negativa åt vänster. */
   _sense(a) {
     const v = a.input;
@@ -190,20 +301,33 @@ export class World {
     const mr = kr < 0 ? 0 : this.scent[kr], ml = kl < 0 ? 0 : this.scent[kl];
     const sr = kr < 0 ? 0 : this.scentSum[kr], sl = kl < 0 ? 0 : this.scentSum[kl];
     const sum = mr + ml;
-    v[0] = sum / (sum + 1);
-    v[1] = (mr - ml) / (sum + 0.05);
-    v[2] = (sr + sl) / (sum + 0.05);
-    // Åt vilket håll typen drar mot 1. Ihop med v[1] räcker det för att skilja ut spår av olika typ.
-    v[3] = (sr - sl) / (sum + 0.05);
+    v[IN.scent] = sum / (sum + 1);
+    v[IN.scentDir] = (mr - ml) / (sum + 0.05);
+    v[IN.type] = (sr + sl) / (sum + 0.05);
+    // Åt vilket håll typen drar mot 1. Ihop med doftens sida räcker det för att skilja ut spår av olika typ.
+    v[IN.typeDir] = (sr - sl) / (sum + 0.05);
     const food = this._nearest(this.piles, a, FOOD_SIGHT);
-    v[4] = food ? Math.sin(Math.atan2(food.o.z - a.z, food.o.x - a.x) - a.dir) : 0;
+    v[IN.foodDir] = food ? Math.sin(Math.atan2(food.o.z - a.z, food.o.x - a.x) - a.dir) : 0;
+    v[IN.poison] = food ? FOODS[food.o.kind].smell : 0;
     const enemy = this._nearest(this.enemies, a, ENEMY_SIGHT);
-    v[5] = enemy ? 1 - enemy.d / ENEMY_SIGHT : 0;
-    const home = Math.atan2(-a.z, -a.x) - a.dir;
-    v[6] = a.carry ? 1 : 0;
-    v[7] = Math.sin(home);
-    v[8] = Math.cos(home);
-    v[9] = a.energy;
+    v[IN.enemyNear] = enemy ? 1 - enemy.d / ENEMY_SIGHT : 0;
+    v[IN.meet] = a.meet;
+    v[IN.carry] = a.carry ? 1 : 0;
+    v[IN.quality] = a.carry ? FOODS[a.kind].value / 1.8 : 0;
+    // Hemriktningen bygger på var myran tror att den är, och bleknar när den tror att den är framme.
+    const d = Math.hypot(a.guessX, a.guessZ);
+    const home = Math.atan2(-a.guessZ, -a.guessX) - a.dir;
+    const sure = d / (d + 1);
+    v[IN.homeDir] = Math.sin(home) * sure;
+    v[IN.homeFwd] = Math.cos(home) * sure;
+    v[IN.brood] = Math.hypot(a.x, a.z) < NEST_R + 2 ? 1 - this.care : 0;
+    v[IN.energy] = a.energy;
+    v[IN.health] = a.health;
+    v[IN.age] = Math.min(1, a.age / a.life);
+    v[IN.nature] = a.nature;
+    v[IN.light] = this.light;
+    v[IN.mem1] = a.mem1;
+    v[IN.mem2] = a.mem2;
     return enemy && enemy.o;
   }
 
@@ -231,54 +355,116 @@ export class World {
     return false;
   }
 
+  _navigate(a, dt, home) {
+    if (home < NEST_SIGHT) {
+      a.guessX = a.x; a.guessZ = a.z; a.compass = 0;
+      return;
+    }
+    a.compass += -a.compass * 0.1 * dt + gauss(this.rng) * 0.09 * Math.sqrt(dt);
+    a.guessX += Math.cos(a.dir + a.compass) * a.speed * dt;
+    a.guessZ += Math.sin(a.dir + a.compass) * a.speed * dt;
+  }
+
   _stepAnt(a, dt) {
     const enemy = this._sense(a);
     const out = a.output;
     forward(this.weights, a.input, a.hidden, out);
-    const attack = out[4] > 0;
+    const attack = out[OUT.attack] > 0;
+    // Minnet är trögt: det följer utdata med ungefär en halv sekunds fördröjning.
+    a.mem1 += (out[OUT.mem1] - a.mem1) * dt * 2;
+    a.mem2 += (out[OUT.mem2] - a.mem2) * dt * 2;
 
-    a.dir = wrap(a.dir + out[0] * TURN_RATE * dt);
-    a.speed = ANT_SPEED * (out[1] * 0.5 + 0.5) * (a.carry ? 0.85 : 1) * (attack ? 0.8 : 1);
+    a.dir = wrap(a.dir + out[OUT.turn] * TURN_RATE * dt);
+    a.speed = ANT_SPEED * (out[OUT.speed] * 0.5 + 0.5) * (a.carry ? 0.85 : 1) * (attack ? 0.8 : 1)
+      * (0.75 + 0.35 * this.temp) * (a.toxin > 0 ? 0.7 : 1);
     a.x += Math.cos(a.dir) * a.speed * dt;
     a.z += Math.sin(a.dir) * a.speed * dt;
     a.walked += a.speed * dt;
     if (this._collide(a, 0.4)) a.dir = wrap(Math.atan2(-a.z, -a.x) + (this.rng() - 0.5) * 2);
+    const home = Math.hypot(a.x, a.z);
+    this._navigate(a, dt, home);
 
-    if (out[2] > 0) this.emit(a.x, a.z, out[2] * 1.6 * dt, out[3]);
+    if (out[OUT.emit] > 0) this.emit(a.x, a.z, out[OUT.emit] * 1.6 * dt, out[OUT.emitType]);
 
     a.age += dt;
-    a.energy -= dt * (attack ? 0.011 : 0.007); // stridsberedskap kostar energi
+    // Vila i boet är billigare än att gå, stridsberedskap är dyrast.
+    a.energy -= dt * (0.003 + 0.004 * (a.speed / ANT_SPEED) + (attack ? 0.004 : 0));
     a.biting = false;
     if (attack && enemy && !enemy.dead && Math.hypot(enemy.x - a.x, enemy.z - a.z) < 2.1) {
       a.biting = true;
       enemy.hp -= 3.5 * dt;
       enemy.hurt = 0.2;
     }
+    if (a.toxin > 0) {
+      const t = Math.min(a.toxin, 0.2 * dt);
+      a.toxin -= t;
+      a.health -= t;
+      a.poisoned = true;
+    }
 
-    if (Math.hypot(a.x, a.z) < NEST_R) {
-      if (a.carry) {
-        a.carry = false;
-        this.store++;
-        this.stats.delivered++;
+    if (home < NEST_R) {
+      if (a.carry) this._deliver(a);
+      if (a.energy < 0.8 && this.store > 0) this._eat(a);
+      if (a.toxin <= 0) a.health = Math.min(1, a.health + dt * 0.2);
+    } else {
+      this._touchFood(a, dt, out[OUT.grab] > 0);
+    }
+    if (a.health <= 0) this._die(a, a.poisoned ? 'poisoned' : 'eaten');
+    else if (a.energy <= 0) this._die(a, 'starved');
+    else if (a.age > a.life) this._die(a, 'aged');
+  }
+
+  _die(a, cause) {
+    a.dead = true;
+    this.stats[cause]++;
+    if (Math.hypot(a.x, a.z) > NEST_R) this.corpses.push({ x: a.x, z: a.z, dir: a.dir, cause, left: 25 });
+  }
+
+  _deliver(a) {
+    const f = FOODS[a.kind];
+    a.carry = false;
+    this.store += f.value;
+    this.stats.delivered++;
+    if (f.poison) this.toxic += f.value;
+    else this.stats.income += f.value;
+  }
+
+  /** Tar mat ur förrådet och returnerar hur stor del av den som var giftig. */
+  _take(amount) {
+    const part = this.store > 0 ? this.toxic / this.store : 0;
+    const got = Math.min(this.store, amount);
+    this.store -= got;
+    this.toxic = Math.max(0, this.toxic - got * part);
+    return part;
+  }
+
+  _eat(a) {
+    const part = this._take((1 - a.energy) * 0.5);
+    a.energy = 1;
+    if (part > 0.02) a.toxin += 2 * part;
+  }
+
+  _touchFood(a, dt, grab) {
+    for (const p of this.piles) {
+      const dx = p.x - a.x, dz = p.z - a.z;
+      const reach = p.r + FUME_R;
+      if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
+      const f = FOODS[p.kind];
+      const d = Math.hypot(dx, dz) - p.r;
+      if (f.poison === 'ångor' && d < FUME_R) {
+        a.health -= 0.22 * dt * (1 - Math.max(0, d) / FUME_R);
+        a.poisoned = true;
       }
-      if (a.energy < 0.8 && this.store > 0) {
-        this.store = Math.max(0, this.store - (1 - a.energy) * 0.5);
-        a.energy = 1;
-      }
-      a.health = Math.min(1, a.health + dt * 0.2);
-    } else if (!a.carry) {
-      for (const p of this.piles) {
-        if (p.amount > 0 && Math.hypot(p.x - a.x, p.z - a.z) < p.r + 0.6) {
-          p.amount--;
-          this._sizePile(p);
-          a.carry = true;
-          a.kind = p.kind;
-          break;
-        }
+      if (grab && !a.carry && p.amount > 0 && d < 0.6) {
+        p.amount--;
+        this._sizePile(p);
+        a.carry = true;
+        a.kind = p.kind;
+        if (f.poison === 'snabb') a.toxin += 2;
+        else if (f.poison) a.toxin += 0.25;
+        return;
       }
     }
-    if (a.health <= 0) { a.dead = true; this.stats.eaten++; }
-    else if (a.energy <= 0) { a.dead = true; this.stats.starved++; }
   }
 
   _stepEnemy(e, dt) {
@@ -316,12 +502,13 @@ export class World {
     } else if (e.bite <= 0) {
       e.bite = 0.8;
       prey.health -= 0.5;
+      prey.poisoned = false;
       if (prey.health <= 0) e.kills++;
       if (e.kills >= 10) e.leaving = true; // mätt
     }
     if (!e.leaving && Math.hypot(e.x, e.z) < NEST_R + 1 && this.store > 0) {
       const s = Math.min(this.store, dt * 1.5);
-      this.store -= s;
+      this._take(s);
       this.stats.stolen += s;
     }
     if (e.hp <= 0) {
@@ -331,30 +518,63 @@ export class World {
     }
   }
 
-  step(dt = DT) {
-    this.time += dt;
-    for (const a of this.ants) this._stepAnt(a, dt);
-    for (const e of this.enemies) this._stepEnemy(e, dt);
-    this.ants = this.ants.filter((a) => !a.dead);
-    this.enemies = this.enemies.filter((e) => !e.dead);
-    this.piles = this.piles.filter((p) => p.amount > 0);
-    if (++this.tick % FIELD_EVERY === 0) this._updateScent(dt * FIELD_EVERY);
-
-    this.spawnTimer += dt;
-    if (this.spawnTimer > 1) {
-      this.spawnTimer = 0;
-      if (this.ants.length > 0 && this.ants.length < this.opts.maxAnts && this.store > 15 + SPAWN_COST) {
-        this.store -= SPAWN_COST;
+  /** Drottningen lägger ägg. Larver växer bara med mat, och fort bara om någon i boet sköter dem. */
+  _stepBrood(dt) {
+    let nurses = 0;
+    for (const a of this.ants) if (!a.carry && Math.hypot(a.x, a.z) < NEST_R) nurses++;
+    let larvae = 0;
+    for (const b of this.brood) if (b.age >= EGG && b.age < EGG + LARVA) larvae++;
+    this.care = larvae ? Math.min(1, (nurses * LARVAE_PER_NURSE) / larvae) : 1;
+    for (const b of this.brood) {
+      if (b.age < EGG || b.age >= EGG + LARVA) { b.age += dt; }
+      else if (this.store > 0) {
+        const grow = dt * (0.15 + 0.85 * this.care);
+        const food = (grow / LARVA) * LARVA_FOOD;
+        b.dose += this._take(food) * food;
+        b.age += grow;
+        b.hunger = 0;
+        if (b.dose > 0.8) b.dead = true;
+      } else if ((b.hunger += dt) > 40) b.dead = true;
+      if (b.dead) this.stats.broodLost++;
+      else if (b.age >= HATCH) {
+        b.dead = true;
         this.stats.born++;
         this._hatch();
       }
     }
+    this.layTimer += dt;
+    if (this.layTimer > 0.8) {
+      this.layTimer = 0;
+      if (this.ants.length && this.brood.length < MAX_BROOD && this.store > 15
+        && this.ants.length + this.brood.length < this.opts.maxAnts) this._layEgg();
+    }
+  }
+
+  step(dt = DT) {
+    this.time += dt;
+    this._daylight();
+    this._contacts();
+    for (const a of this.ants) this._stepAnt(a, dt);
+    for (const e of this.enemies) this._stepEnemy(e, dt);
+    for (const a of this.ants) if (!a.dead && a.health <= 0) this._die(a, a.poisoned ? 'poisoned' : 'eaten');
+    this.ants = this.ants.filter((a) => !a.dead);
+    this._stepBrood(dt);
+    this.brood = this.brood.filter((b) => !b.dead);
+    this.enemies = this.enemies.filter((e) => !e.dead);
+    this.piles = this.piles.filter((p) => p.amount > 0);
+    for (const c of this.corpses) c.left -= dt;
+    this.corpses = this.corpses.filter((c) => c.left > 0);
+    this.toxic *= Math.pow(0.5, dt / 90); // giftet bryts ner
+    if (++this.tick % FIELD_EVERY === 0) this._updateScent(dt * FIELD_EVERY);
+
     this.pileTimer += dt;
     if (this.pileTimer > 20) {
       this.pileTimer = 0;
-      if (this.piles.length < this.opts.piles) this._randomPile(PILE_MIN, PILE_MAX);
+      const bad = this.piles.filter((p) => FOODS[p.kind].poison).length;
+      if (this.piles.length - bad < this.opts.piles) this._randomPile(PILE_MIN, PILE_MAX);
+      if (bad < this.opts.poison) this._randomPile(PILE_MIN, PILE_MAX, true);
     }
-    this.enemyTimer -= dt;
+    this.enemyTimer -= dt * (1.4 - 0.8 * this.light); // spindlarna är mest aktiva på natten
     if (this.enemyTimer <= 0) {
       this.enemyTimer = 14 + this.rng() * 14;
       if (this.enemies.length < this.opts.maxEnemies) this.addEnemy();
